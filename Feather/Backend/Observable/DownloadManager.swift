@@ -51,6 +51,7 @@ class DownloadManager: NSObject, ObservableObject {
 	
 	@Published var downloads: [Download] = []
     @Published var importError: String?
+    @Published var lastLocalImportStatus: String?
     private var pendingLocalImports: [(url: URL, scoped: Bool, download: Download)] = []
     private var localImportActive = false
 
@@ -69,12 +70,16 @@ class DownloadManager: NSObject, ObservableObject {
         guard !localImportActive, !pendingLocalImports.isEmpty else { return }
         localImportActive = true
         let job = pendingLocalImports.removeFirst()
+        lastLocalImportStatus = "Đã nhận: \(job.download.fileName). Đang đọc tệp."
         FR.handlePackageFile(job.url, download: job.download) { error in
             Task { @MainActor in
                 if job.scoped { job.url.stopAccessingSecurityScopedResource() }
                 if let error {
                     self.importError = "\(job.download.fileName): \(error.localizedDescription)"
+                    self.lastLocalImportStatus = "Lỗi nhập \(job.download.fileName): \(error.localizedDescription)"
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
+                } else {
+                    self.lastLocalImportStatus = "Đã nhập thành công: \(job.download.fileName)"
                 }
                 if let index = self.getDownloadIndex(by: job.download.id) {
                     self.downloads.remove(at: index)

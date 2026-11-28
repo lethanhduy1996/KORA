@@ -42,7 +42,7 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
     // Coordinate document-provider reads and stream in bounded chunks, off the UI thread.
     func copy() async throws {
         let source = _ipa
-        let destination = _uniqueWorkDir.appendingPathComponent(source.lastPathComponent)
+        let destination = _uniqueWorkDir.appendingPathComponent("input.ipa")
         let download = _download
         await MainActor.run {
             download?.importStage = "Đang đọc và sao chép tệp"
@@ -54,8 +54,7 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
                     try self._fileManager.removeFileIfNeeded(at: destination)
                     var coordinationError: NSError?
                     var result: Result<Void, Error>?
-                    let coordinator = NSFileCoordinator(filePresenter: nil)
-                    coordinator.coordinate(readingItemAt: source, options: [], error: &coordinationError) { readable in
+                    let read: (URL) -> Void = { readable in
                         result = Result {
                             let size = Int64(try readable.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
                             guard size > 0 else { throw ImportedFileHandlerError.emptyFile }
@@ -91,6 +90,14 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
                             }
                             guard copied == size else { throw ImportedFileHandlerError.copyFailed }
                         }
+                    }
+                    // Copies returned by the import picker are already inside our sandbox.
+                    let home = URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL.path + "/"
+                    if source.standardizedFileURL.path.hasPrefix(home) {
+                        read(source)
+                    } else {
+                        let coordinator = NSFileCoordinator(filePresenter: nil)
+                        coordinator.coordinate(readingItemAt: source, options: [], error: &coordinationError, byAccessor: read)
                     }
                     if let error = coordinationError { throw error }
                     guard let result else { throw ImportedFileHandlerError.copyFailed }
@@ -152,6 +159,7 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 			throw ImportedFileHandlerError.payloadNotFound
 		}
 		
+		try _fileManager.createDirectoryIfNeeded(at: destinationURL.deletingLastPathComponent())
 		try _fileManager.moveItem(at: payloadURL, to: destinationURL)
 		movedPayload = true
 		

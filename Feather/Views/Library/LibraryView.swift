@@ -9,6 +9,7 @@ import SwiftUI
 import CoreData
 import NimbleViews
 import UniformTypeIdentifiers
+import UIKit
 
 // MARK: - View
 struct LibraryView: View {
@@ -18,8 +19,6 @@ struct LibraryView: View {
 	@State private var _selectedInfoAppPresenting: AnyApp?
 	@State private var _selectedSigningAppPresenting: AnyApp?
 	@State private var _selectedInstallAppPresenting: AnyApp?
-	@State private var _isImportingPresenting = false
-	@State private var _importMultiple = false
 	@State private var _isDownloadingPresenting = false
 	@State private var _alertDownloadString: String = "" // for _isDownloadingPresenting
 	@State private var _updateCheckRotation = 0.0
@@ -78,7 +77,7 @@ struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         KoraBanner(title: "Kho IPA", subtitle: "Quản lý tệp đã nhập và ứng dụng đã ký", symbol: "shippingbox.fill")
                         HStack(spacing: 12) {
-                            Button { _importMultiple = false; _isImportingPresenting = true } label: {
+                            Button { KoraDocumentPicker.shared.present(multiple: false, asCopy: true) } label: {
                                 Label("Nhập tệp", systemImage: "folder.fill").frame(maxWidth: .infinity)
                             }.buttonStyle(.borderedProminent)
                             Button { _isDownloadingPresenting = true } label: {
@@ -88,6 +87,18 @@ struct LibraryView: View {
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                }
+                if let status = downloadManager.lastLocalImportStatus {
+                    Section {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Trạng thái nhập IPA").font(.headline)
+                            Text(status).font(.footnote).textSelection(.enabled)
+                            ForEach(downloadManager.manualDownloads.filter { $0.onlyArchiving }) { download in
+                                DownloadItemView(download: download)
+                            }
+                        }
+                        Button("Xóa thông báo") { downloadManager.lastLocalImportStatus = nil }
+                    }
                 }
 				if
 					!_filteredSignedApps.isEmpty,
@@ -214,19 +225,6 @@ struct LibraryView: View {
 				SigningView(app: app.base)
 					.compatNavigationTransition(id: app.base.uuid ?? "", ns: _namespace)
 			}
-            .sheet(isPresented: $_isImportingPresenting) {
-                FileImporterRepresentableView(
-                    allowedContentTypes: [.ipa, .tipa],
-                    allowsMultipleSelection: _importMultiple,
-                    asCopy: false,
-                    onDocumentsPicked: { urls in
-                        _isImportingPresenting = false
-                        guard !urls.isEmpty else { return }
-                        downloadManager.enqueueLocalImports(urls)
-                    }
-                )
-                .ignoresSafeArea()
-            }
 			.alert(.localized("Import from URL"), isPresented: $_isDownloadingPresenting) {
 				TextField(.localized("URL"), text: $_alertDownloadString)
 					.textInputAutocapitalization(.never)
@@ -261,12 +259,13 @@ extension LibraryView {
 	@ViewBuilder
 	private func _importActions() -> some View {
 		Button(.localized("Import from Files"), systemImage: "folder") {
-            _importMultiple = false
-			_isImportingPresenting = true
-		}
+            KoraDocumentPicker.shared.present(multiple: false, asCopy: true)
+        }
         Button("Nhập nhiều IPA", systemImage: "folder.badge.plus") {
-            _importMultiple = true
-            _isImportingPresenting = true
+            KoraDocumentPicker.shared.present(multiple: true, asCopy: true)
+        }
+        Button("Nhập IPA lớn (đọc trực tiếp)", systemImage: "externaldrive") {
+            KoraDocumentPicker.shared.present(multiple: false, asCopy: false)
         }
 		Button(.localized("Import from URL"), systemImage: "globe") {
 			_isDownloadingPresenting = true
@@ -351,4 +350,48 @@ extension LibraryView {
 			}
 		}
 	}
+}
+
+// Keep the UIDocumentPicker delegate alive independently of SwiftUI list updates.
+// The delegate starts security-scoped access before the system dismisses the picker.
+@MainActor
+private final class KoraDocumentPicker: NSObject, UIDocumentPickerDelegate {
+    static let shared = KoraDocumentPicker()
+    private weak var activePicker: UIDocumentPickerViewController?
+
+    func present(multiple: Bool, asCopy: Bool) {
+        guard activePicker == nil else { return }
+        let manager = DownloadManager.shared
+        let root = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow })?.rootViewController
+        guard let presenter = UIApplication.topViewController(controller: root) else {
+            manager.lastLocalImportStatus = "Không thể mở trình chọn tệp: chưa có cửa sổ đang hoạt động."
+            return
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.ipa, .tipa], asCopy: asCopy)
+        picker.allowsMultipleSelection = multiple
+        picker.delegate = self
+        activePicker = picker
+        manager.lastLocalImportStatus = asCopy ? "Đang chọn tệp (chế độ tương thích)." : "Đang chọn tệp (đọc trực tiếp)."
+        presenter.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let manager = DownloadManager.shared
+        if urls.isEmpty {
+            manager.lastLocalImportStatus = "Trình chọn không trả về tệp nào."
+        } else {
+            manager.lastLocalImportStatus = "Đã nhận \(urls.count) tệp từ iOS. Đang xử lý."
+            manager.enqueueLocalImports(urls)
+        }
+        activePicker = nil
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        DownloadManager.shared.lastLocalImportStatus = "Đã hủy chọn tệp."
+        activePicker = nil
+    }
 }

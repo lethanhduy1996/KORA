@@ -1,54 +1,38 @@
-name: Update Repository
-
+name: Update KORA Repository
 on:
   release:
     types: [published]
-
+permissions:
+  contents: write
 jobs:
-  build:
-    runs-on: macos-latest
-
+  update:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           ref: main
-
-      - name: Dependencies
-        run: brew install jq
-
-      - name: Update app-repo.json
+      - name: Update source from published IPA asset
         run: |
-          TAG="${{ github.event.release.tag_name }}"
-          DATE="${{ github.event.release.published_at }}"
-          VERSION="${TAG#v}"
-
-          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/Feather.ipa"
-
-          jq \
-            --arg version "$VERSION" \
-            --arg date "$DATE" \
-            --arg url "$DOWNLOAD_URL" \
-            '
-            .apps[0].version = $version |
-            .apps[0].versionDate = $date |
-            .apps[0].downloadURL = $url |
-            .apps[0].versions[0].version = $version |
-            .apps[0].versions[0].date = $date |
-            .apps[0].versions[0].downloadURL = $url
-            ' app-repo.json > tmp.json
-
-          mv tmp.json app-repo.json
-
-      - name: Commit and push changes
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          release = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["release"]
+          asset = next((a for a in release["assets"] if a["name"] == "KORA.ipa"), None)
+          if not asset:
+              raise SystemExit("Published release does not contain KORA.ipa")
+          path = Path("app-repo.json")
+          source = json.loads(path.read_text())
+          version = release["tag_name"].removeprefix("v")
+          metadata = {"version":version,"date":release["published_at"],"size":asset["size"],"downloadURL":asset["browser_download_url"]}
+          app = {"name":"KORA","bundleIdentifier":"com.duyle.vietsign","developerName":"Duy Le Thanh / KORA contributors","iconURL":source["iconURL"],"localizedDescription":"Quan ly, ky va cai dat IPA.","subtitle":"iOS IPA manager","tintColor":"FFAE46","appPermissions":{},"versions":[metadata],"version":version,"versionDate":metadata["date"],"size":metadata["size"],"downloadURL":metadata["downloadURL"]}
+          source["apps"] = [app]
+          path.write_text(json.dumps(source,ensure_ascii=False,indent=2)+"\n")
+          PY
+      - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
           git add app-repo.json
-
-          git diff --cached --quiet && echo "No changes" && exit 0
-
-          git commit -m "chore: update repo for ${{ github.event.release.tag_name }}"
-
+          git diff --cached --quiet && exit 0
+          git commit -m "Update KORA app source"
           git push origin main

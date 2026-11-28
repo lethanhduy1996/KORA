@@ -9,12 +9,12 @@ import SwiftUI
 
 // MARK: - View
 struct AppearanceTintColorView: View {
-	@AppStorage("Feather.userTintColor") private var _selectedColorHex: String = "#848ef9"
+	@AppStorage("Feather.userTintColor") private var _selectedColorHex: String = "#E35C1A"
 	private let _tintOptions: [(name: String, hex: String)] = [
-		("Default", 		"#848ef9"),
-		("V2", 				"#B496DC"),
-		("Berry",   		"#ff7a83"),
-		("Cool Blue", 		"#4161F1"),
+		("Hổ phách", 		"#E35C1A"),
+		("Tím nhạt", 				"#B496DC"),
+		("Hồng san hô",   		"#ff7a83"),
+		("Xanh lam", 		"#4161F1"),
 		("Fuchsia", 		"#FF00FF"),
 		("Protokolle", 		"#4CD964"),
 		("Aidoku", 			"#FF2D55"),

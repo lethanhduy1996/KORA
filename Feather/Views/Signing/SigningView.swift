@@ -47,6 +47,11 @@ struct SigningView: View {
 	var body: some View {
 		NBNavigationView("", displayMode: .inline) {
 			Form {
+                Section {
+                    KoraBanner(title: "Ký ứng dụng", subtitle: app.name ?? "IPA", symbol: "signature")
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
 				_customizationOptions(for: app)
 				_cert()
 				_customizationProperties(for: app)
@@ -80,10 +85,7 @@ struct SigningView: View {
 			.toolbar {
 				NBToolbarButton(role: .dismiss)
 				ToolbarItem(placement: .principal) {
-					Image("Glyph")
-						.resizable()
-						.scaledToFit()
-						.frame(height: 38)
+					Text("KORA").font(.headline.weight(.black)).foregroundStyle(KoraTheme.amber)
 				}
 				NBToolbarButton(
 					.localized("Reset"),
@@ -291,7 +293,7 @@ extension SigningView {
 				}
 				
 				UIAlertController.showAlert(
-					title: "Error",
+					title: "Lỗi",
 					message: error.localizedDescription,
 					actions: [ok]
 				)

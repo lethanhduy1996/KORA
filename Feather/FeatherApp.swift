@@ -51,7 +51,7 @@ struct FeatherApp: App {
 			} message: {
 				Text("Tải và nhập bộ chứng chỉ đã được cấp cho bạn từ máy chủ đã cấu hình: \(webClaimEndpoint?.host ?? ""). Chỉ tiếp tục nếu bạn vừa yêu cầu nhận chứng chỉ.")
 			}
-			.alert("VietSign", isPresented: $webClaimShowResult) {
+			.alert("KORA", isPresented: $webClaimShowResult) {
 				Button("OK", role: .cancel) { }
 			} message: {
 				Text(webClaimResult)
@@ -71,13 +71,13 @@ struct FeatherApp: App {
 					UIApplication.topViewController()?.view.window?.overrideUserInterfaceStyle = style
 				}
 				
-				UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color(hex: UserDefaults.standard.string(forKey: "Feather.userTintColor") ?? "#848ef9"))
+				UIApplication.topViewController()?.view.window?.tintColor = UIColor(Color(hex: UserDefaults.standard.string(forKey: "Feather.userTintColor") ?? "#E35C1A"))
 			}
 		}
 	}
 	
 	private func _handleURL(_ url: URL) {
-		if url.scheme == "vietsign", url.host == "claim-certificate" {
+		if ["vietsign", "kora"].contains(url.scheme ?? ""), url.host == "claim-certificate" {
 			guard !webClaimBusy, !webClaimConfirm else { return }
 			guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
 				  (parts.path.isEmpty || parts.path == "/"), parts.fragment == nil,

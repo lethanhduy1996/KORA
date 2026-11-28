@@ -33,8 +33,16 @@ struct SourcesView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Sources")) {
+		NBNavigationView("Kho nguồn") {
 			NBListAdaptable {
+                Section {
+                    VStack(spacing: 12) {
+                        KoraBanner(title: "Khám phá nguồn", subtitle: "Duyệt các kho ứng dụng bạn tin cậy.", symbol: "globe")
+                        Button { _isAddingPresenting = true } label: {
+                            Label("Thêm nguồn mới", systemImage: "plus.circle.fill").frame(maxWidth: .infinity)
+                        }.buttonStyle(.borderedProminent)
+                    }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
 				if !_filteredSources.isEmpty {
 					Section {
 						NavigationLink {
@@ -76,7 +84,7 @@ struct SourcesView: View {
 			}
 			.searchable(text: $_searchText, placement: .platform())
 			.overlay {
-				if _filteredSources.isEmpty {
+				if _filteredSources.isEmpty && !_searchText.isEmpty {
 					if #available(iOS 17, *) {
 						ContentUnavailableView {
 							Label(.localized("No Repositories"), systemImage: "globe.desk.fill")

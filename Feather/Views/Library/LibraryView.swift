@@ -70,8 +70,23 @@ struct LibraryView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Library")) {
+		NBNavigationView("Kho IPA") {
 			NBListAdaptable {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        KoraBanner(title: "Kho IPA", subtitle: "Quản lý tệp đã nhập và ứng dụng đã ký", symbol: "shippingbox.fill")
+                        HStack(spacing: 12) {
+                            Button { _isImportingPresenting = true } label: {
+                                Label("Nhập tệp", systemImage: "folder.fill").frame(maxWidth: .infinity)
+                            }.buttonStyle(.borderedProminent)
+                            Button { _isDownloadingPresenting = true } label: {
+                                Label("Nhập URL", systemImage: "link").frame(maxWidth: .infinity)
+                            }.buttonStyle(.bordered)
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
 				if
 					!_filteredSignedApps.isEmpty,
 					_selectedScope == .all || _selectedScope == .signed
@@ -124,7 +139,8 @@ struct LibraryView: View {
 			.overlay {
 				if
 					_filteredSignedApps.isEmpty,
-					_filteredImportedApps.isEmpty
+					_filteredImportedApps.isEmpty,
+                    !_searchText.isEmpty
 				{
 					if #available(iOS 17, *) {
 						ContentUnavailableView {

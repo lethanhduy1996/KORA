@@ -41,7 +41,12 @@ struct SettingsView: View {
 	var body: some View {
 		NBNavigationView(.localized("Settings")) {
 			Form {
-				#if !NIGHTLY && !DEBUG
+                Section {
+                    KoraBanner(title: "Trung tâm điều khiển", subtitle: "Giao diện, chứng chỉ và cấu hình ký.", symbol: "slider.horizontal.3")
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                #if !NIGHTLY && !DEBUG
 					SettingsDonationCellView(site: _donationsUrl)
 				#endif
                 
@@ -49,7 +54,7 @@ struct SettingsView: View {
                 
 				Section {
 					NavigationLink(destination: AppearanceView()) {
-						Label(.localized("Appearance"), systemImage: "paintbrush")
+						Label("Chủ đề & màu sắc", systemImage: "paintpalette.fill")
 					}
 					NavigationLink(destination: AppIconView(currentIcon: $_currentIcon)) {
 						Label(.localized("App Icon"), systemImage: "app.badge")
@@ -75,7 +80,7 @@ struct SettingsView: View {
                 
 				NBSection(.localized("Features")) {
 					NavigationLink(destination: ConfigurationView()) {
-						Label(.localized("Signing Options"), systemImage: "signature")
+						Label("Cấu hình ký IPA", systemImage: "signature")
 					}
 					NavigationLink(destination: ArchiveView()) {
 						Label(.localized("Archive & Compression"), systemImage: "archivebox")

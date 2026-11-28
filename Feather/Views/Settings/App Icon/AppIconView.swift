@@ -37,16 +37,16 @@ struct AppIconView: View {
 	
 	// dont translate
 	var sections: [String: [AltIcon]] = [
-		"Main": [
-			AltIcon(displayName: "Feather", author: "Samara", key: nil),
-			AltIcon(displayName: "Feather (macOS)", author: "Samara", key: "V2Mac"),
-			AltIcon(displayName: "Feather v1", author: "Samara", key: "V1"),
-			AltIcon(displayName: "Feather v1 (macOS)", author: "Samara", key: "V1Mac"),
-			AltIcon(displayName: "Feather v0", author: "Samara", key: "V0"),
-			AltIcon(displayName: "Feather Donor", author: "Samara", key: "Donor")
+		"Bộ biểu tượng": [
+			AltIcon(displayName: "KORA Amber", author: "KORA", key: nil),
+			AltIcon(displayName: "KORA Ocean", author: "KORA", key: "V2Mac"),
+			AltIcon(displayName: "KORA Forest", author: "KORA", key: "V1"),
+			AltIcon(displayName: "KORA Rose", author: "KORA", key: "V1Mac"),
+			AltIcon(displayName: "KORA Slate", author: "KORA", key: "V0"),
+			AltIcon(displayName: "KORA Gold", author: "KORA", key: "Donor")
 		],
-		"Wingio": [
-			AltIcon(displayName: "Feather", author: "Wingio", key: "Wing"),
+		"Phiên bản khác": [
+			AltIcon(displayName: "KORA Violet", author: "KORA", key: "Wing"),
 		]
 	]
 	

@@ -1,0 +1,2 @@
+# KORA 2.0.0
+New graphite / amber visual system, five primary tabs, dashboard with live counts, new icon family, refreshed library, sources, settings, signing screen. Existing Feather signing logic and web-certificate claim flow are retained. Legacy repository name, bundle identifier and URL scheme stay compatible. `kora://claim-certificate?code=...` is also accepted. Run `make iphoneos` to generate icon resources and build. Original Feather credits and GPL-3.0 remain. Device installation and UI tests are required; this is not an exact implementation of a screenshot.

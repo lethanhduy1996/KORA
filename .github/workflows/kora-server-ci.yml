@@ -1,0 +1,17 @@
+name: KORA Install Server CI
+on:
+  push:
+    paths: ['server/kora-install/**', '.github/workflows/kora-server-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check server/kora-install/src/index.mjs
+      - run: node --test server/kora-install/worker.test.mjs

@@ -48,7 +48,11 @@ extension ServerView {
 
 // MARK: - View
 struct ServerView: View {
-	@AppStorage("Feather.ipFix") private var _ipFix: Bool = false
+	@AppStorage("kora.install.edgeBase") private var edgeBase = ""
+    @State private var edgeDraft = ""
+    @State private var edgeStatus = ""
+    @State private var edgeTesting = false
+    @AppStorage("Feather.ipFix") private var _ipFix: Bool = false
 	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 0
 	private let _serverMethods: [String] = [.localized("Fully Local"), .localized("Semi Local")]
 	
@@ -68,6 +72,44 @@ struct ServerView: View {
 					.disabled(_serverMethod != 1)
 			}
 			
+            Section("KORA Edge") {
+                TextField("https://kora-install.example.workers.dev", text: $edgeDraft)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Lưu máy chủ") {
+                    guard let url = ServerInstaller.koraEdgeBase(edgeDraft) else { return }
+                    edgeBase = url.absoluteString
+                    edgeStatus = "Đã lưu cấu hình."
+                }
+                .disabled(ServerInstaller.koraEdgeBase(edgeDraft) == nil)
+                Button("Kiểm tra kết nối") {
+                    guard let base = ServerInstaller.koraEdgeBase(edgeDraft) else { return }
+                    edgeTesting = true
+                    Task { @MainActor in
+                        defer { edgeTesting = false }
+                        let start = Date()
+                        do {
+                            let (_, response) = try await URLSession.shared.data(from: base.appendingPathComponent("health"))
+                            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                                edgeStatus = "Máy chủ không sẵn sàng."
+                                return
+                            }
+                            edgeStatus = "Kết nối thành công • \(Int(Date().timeIntervalSince(start) * 1000)) ms"
+                        } catch {
+                            edgeStatus = "Không thể kết nối."
+                        }
+                    }
+                }.disabled(edgeTesting || ServerInstaller.koraEdgeBase(edgeDraft) == nil)
+                if !edgeStatus.isEmpty { Text(edgeStatus).font(.footnote) }
+                Button("Xóa máy chủ riêng", role: .destructive) {
+                    edgeBase = ""
+                    edgeDraft = ""
+                    edgeStatus = "Đã trở về cấu hình gốc."
+                }
+                Text("Dùng chế độ bán cục bộ để gửi metadata tạo manifest; IPA vẫn truyền trên thiết bị. Không gửi chứng chỉ. R2 là dịch vụ riêng, chưa nối với màn cài đặt này.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }.onAppear { edgeDraft = edgeBase }
 			Section {
 				Button(.localized("Update SSL Certificates"), systemImage: "arrow.down.doc") {
 					FR.downloadSSLCertificates(from: _serverPackUrl) { success in

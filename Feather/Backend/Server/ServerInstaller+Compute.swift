@@ -38,13 +38,31 @@ extension ServerInstaller {
 		return comps.url!
 	}
 	
-	var externalServerLink: String {
-		let baseUrl = "https://api.palera.in/genPlist?bundleid=\(app.identifier!)&name=\(app.name!)&version=\(app.version!)&fetchurl=\(self.payloadEndpoint.absoluteString)"
-		let encodedBaseUrl = baseUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
-		let finalEncodedUrl = encodedBaseUrl.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-		
-		return finalEncodedUrl
-	}
+    static func koraEdgeBase(_ raw: String) -> URL? {
+        guard let c = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              c.scheme == "https", let host = c.host, !host.isEmpty,
+              c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
+              c.port == nil || c.port == 443, c.path.isEmpty || c.path == "/" else { return nil }
+        return c.url
+    }
+
+    var externalServerLink: String {
+        let raw = UserDefaults.standard.string(forKey: "kora.install.edgeBase") ?? ""
+        var c = URLComponents()
+        if let base = Self.koraEdgeBase(raw) {
+            c = URLComponents(url: base, resolvingAgainstBaseURL: false)!
+            c.path = "/v1/edge/manifest.plist"
+        } else {
+            c = URLComponents(string: "https://api.palera.in/genPlist")!
+        }
+        c.queryItems = [
+            URLQueryItem(name: "bundleid", value: app.identifier ?? ""),
+            URLQueryItem(name: "name", value: app.name ?? ""),
+            URLQueryItem(name: "version", value: app.version ?? ""),
+            URLQueryItem(name: "fetchurl", value: payloadEndpoint.absoluteString)
+        ]
+        return c.url?.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+    }
 
 	var iTunesLink: String {
 		_iTunesLink(with: plistEndpoint.absoluteString)

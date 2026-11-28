@@ -9,6 +9,7 @@ import SwiftUI
 import Nuke
 import IDeviceSwift
 import OSLog
+import Security
 
 @main
 struct FeatherApp: App {
@@ -17,6 +18,12 @@ struct FeatherApp: App {
 	let heartbeat = HeartbeatManager.shared
 	
 	@StateObject var downloadManager = DownloadManager.shared
+	@State private var webClaimCode: String?
+	@State private var webClaimEndpoint: URL?
+	@State private var webClaimConfirm = false
+	@State private var webClaimBusy = false
+	@State private var webClaimResult = ""
+	@State private var webClaimShowResult = false
 	let storage = Storage.shared
 	
 	var body: some Scene {
@@ -30,6 +37,25 @@ struct FeatherApp: App {
 					.transition(.move(edge: .top).combined(with: .opacity))
 			}
 			.environment(\.locale, Locale(identifier: "vi"))
+			.alert("Nhận chứng chỉ từ web", isPresented: $webClaimConfirm) {
+				Button("Hủy", role: .cancel) {
+					webClaimCode = nil
+					webClaimEndpoint = nil
+				}
+				Button("Nhập chứng chỉ") {
+					guard let code = webClaimCode, let endpoint = webClaimEndpoint else { return }
+					webClaimCode = nil
+					webClaimEndpoint = nil
+					Task { await _receiveWebCertificate(code: code, endpoint: endpoint) }
+				}
+			} message: {
+				Text("Tải và nhập bộ chứng chỉ đã được cấp cho bạn từ máy chủ đã cấu hình: \(webClaimEndpoint?.host ?? ""). Chỉ tiếp tục nếu bạn vừa yêu cầu nhận chứng chỉ.")
+			}
+			.alert("VietSign", isPresented: $webClaimShowResult) {
+				Button("OK", role: .cancel) { }
+			} message: {
+				Text(webClaimResult)
+			}
 			.animation(.smooth, value: downloadManager.manualDownloads.description)
 			.onReceive(NotificationCenter.default.publisher(for: .heartbeatInvalidHost)) { _ in
 				DispatchQueue.main.async {
@@ -51,6 +77,25 @@ struct FeatherApp: App {
 	}
 	
 	private func _handleURL(_ url: URL) {
+		if url.scheme == "vietsign", url.host == "claim-certificate" {
+			guard !webClaimBusy, !webClaimConfirm else { return }
+			guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+				  (parts.path.isEmpty || parts.path == "/"), parts.fragment == nil,
+				  parts.queryItems?.count == 1,
+				  let item = parts.queryItems?.first, item.name == "code",
+				  let code = item.value, WebCertificateClaim.validCode(code) else {
+				_webClaimNotice("Mã nhận chứng chỉ không hợp lệ.")
+				return
+			}
+			guard let endpoint = WebCertificateClaim.endpoint(UserDefaults.standard.string(forKey: WebCertificateClaim.endpointKey) ?? "") else {
+				_webClaimNotice("Vào Chứng chỉ → Nhận từ web để cấu hình địa chỉ HTTPS của dịch vụ ký trước khi nhận.")
+				return
+			}
+			webClaimEndpoint = endpoint
+			webClaimCode = code
+			webClaimConfirm = true
+			return
+		}
 		if url.scheme == "feather" {
 			/// feather://import-certificate?p12=<base64>&mobileprovision=<base64>&password=<base64>
 			if url.host == "import-certificate" {
@@ -147,6 +192,144 @@ struct FeatherApp: App {
 				}
 				
 				return
+			}
+		}
+	}
+	@MainActor
+	private func _webClaimNotice(_ message: String) {
+		webClaimResult = message
+		webClaimShowResult = true
+	}
+
+	@MainActor
+	private func _receiveWebCertificate(code: String, endpoint: URL) async {
+		guard !webClaimBusy else { return }
+		webClaimBusy = true
+		defer { webClaimBusy = false }
+		do {
+			try await WebCertificateClaim.receive(code: code, endpoint: endpoint)
+			_webClaimNotice("Đã xử lý nhập chứng chỉ. Hãy kiểm tra trong kho Chứng chỉ.")
+		} catch {
+			_webClaimNotice((error as? WebCertificateClaim.Failure)?.message ?? "Không thể nhập chứng chỉ. Hãy kiểm tra mạng và yêu cầu mã nhận mới.")
+		}
+	}
+}
+
+// HTTPS claim only. No private keys or passwords in the URL, logs or app bundle.
+enum WebCertificateClaim {
+	static let endpointKey = "vietsign.webCertificateEndpoint"
+
+	enum Failure: Error {
+		case response, size, payload, expired, mismatch
+		var message: String {
+			switch self {
+			case .response: return "Máy chủ từ chối yêu cầu hoặc mã đã hết hạn."
+			case .size: return "Gói chứng chỉ vượt quá giới hạn dung lượng."
+			case .payload: return "Gói chứng chỉ không đúng định dạng hoặc mật khẩu không hợp lệ."
+			case .expired: return "Hồ sơ cấp phép đã hết hạn."
+			case .mismatch: return "Chứng chỉ P12 không khớp với hồ sơ cấp phép."
+			}
+		}
+	}
+
+	private struct Payload: Decodable {
+		let p12: String
+		let mobileprovision: String
+		let password: String
+		let nickname: String?
+	}
+
+	private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+		func urlSession(_ session: URLSession, task: URLSessionTask,
+						willPerformHTTPRedirection response: HTTPURLResponse,
+						newRequest request: URLRequest,
+						completionHandler: @escaping (URLRequest?) -> Void) {
+			completionHandler(nil)
+		}
+	}
+
+	static func endpoint(_ value: String) -> URL? {
+		guard let parts = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+			  parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+			  parts.user == nil, parts.password == nil, parts.fragment == nil, parts.query == nil,
+			  parts.port == nil || parts.port == 443,
+			  !parts.path.isEmpty, parts.path != "/" else { return nil }
+		return parts.url
+	}
+
+	static func validCode(_ code: String) -> Bool {
+		let bytes = code.utf8
+		return (32...256).contains(bytes.count) && bytes.allSatisfy {
+			(65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+		}
+	}
+
+	@MainActor
+	static func receive(code: String, endpoint: URL) async throws {
+		guard validCode(code), Self.endpoint(endpoint.absoluteString) == endpoint else { throw Failure.payload }
+		let config = URLSessionConfiguration.ephemeral
+		config.timeoutIntervalForRequest = 20
+		config.timeoutIntervalForResource = 45
+		config.httpShouldSetCookies = false
+		config.urlCache = nil
+		config.requestCachePolicy = .reloadIgnoringLocalCacheData
+		let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+		defer { session.invalidateAndCancel() }
+		var req = URLRequest(url: endpoint)
+		req.httpMethod = "POST"
+		req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		req.setValue("application/json", forHTTPHeaderField: "Accept")
+		req.httpBody = try JSONSerialization.data(withJSONObject: ["code": code])
+		let (bytes, response) = try await session.bytes(for: req)
+		guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+			  http.url == endpoint, http.mimeType == "application/json" else { throw Failure.response }
+		let limit = 4 * 1024 * 1024
+		guard http.expectedContentLength <= Int64(limit) else { throw Failure.size }
+		var data = Data()
+		for try await byte in bytes {
+			guard data.count < limit else { throw Failure.size }
+			data.append(byte)
+		}
+		guard let payload = try? JSONDecoder().decode(Payload.self, from: data),
+			  let p12 = Data(base64Encoded: payload.p12), !p12.isEmpty,
+			  let profile = Data(base64Encoded: payload.mobileprovision), !profile.isEmpty,
+			  payload.password.utf8.count <= 1024 else { throw Failure.payload }
+
+		let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+											   attributes: [.protectionKey: FileProtectionType.complete])
+		defer { try? FileManager.default.removeItem(at: folder) }
+		let p12URL = folder.appendingPathComponent("cert.p12")
+		let profileURL = folder.appendingPathComponent("cert.mobileprovision")
+		try p12.write(to: p12URL, options: [.atomic, .completeFileProtection])
+		try profile.write(to: profileURL, options: [.atomic, .completeFileProtection])
+		guard let decoded = CertificateReader(profileURL).decoded else { throw Failure.payload }
+		guard decoded.ExpirationDate > Date() else { throw Failure.expired }
+		var items: CFArray?
+		let options = [kSecImportExportPassphrase as String: payload.password] as CFDictionary
+		guard SecPKCS12Import(p12 as CFData, options, &items) == errSecSuccess,
+			  let identities = items as? [[String: Any]],
+			  !identities.isEmpty else { throw Failure.payload }
+		var matched = false
+		for item in identities {
+			guard let raw = item[kSecImportItemIdentity as String],
+				  CFGetTypeID(raw as CFTypeRef) == SecIdentityGetTypeID() else { continue }
+			let identity = raw as! SecIdentity
+			var cert: SecCertificate?
+			if SecIdentityCopyCertificate(identity, &cert) == errSecSuccess, let cert = cert,
+			   decoded.DeveloperCertificates?.contains(SecCertificateCopyData(cert) as Data) == true {
+				matched = true
+				break
+			}
+		}
+		guard matched else { throw Failure.mismatch }
+		guard FR.checkPasswordForCertificate(for: p12URL, with: payload.password, using: profileURL) else { throw Failure.payload }
+		try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+			FR.handleCertificateFiles(p12URL: p12URL, provisionURL: profileURL,
+									  p12Password: payload.password,
+									  certificateName: String((payload.nickname ?? "Chứng chỉ từ web").prefix(100))) { error in
+				if let error = error { continuation.resume(throwing: error) }
+				else { continuation.resume(returning: ()) }
 			}
 		}
 	}

@@ -12,6 +12,9 @@ import NimbleViews
 struct CertificatesView: View {
 	@AppStorage("feather.selectedCert") private var _storedSelectedCert: Int = 0
 	
+	@AppStorage(WebCertificateClaim.endpointKey) private var webEndpoint = ""
+	@State private var webEndpointDraft = ""
+	@State private var showWebEndpoint = false
 	@State private var _isAddingPresenting = false
 	@State private var _isRenamingPresenting = false
 	@State private var _isSelectedInfoPresenting: CertificatePair?
@@ -63,11 +66,56 @@ struct CertificatesView: View {
 		.toolbar {
 			if _bindingSelectedCert == nil {
 				NBToolbarButton(
+					systemImage: "cloud",
+					style: .icon,
+					placement: .topBarTrailing
+				) {
+					webEndpointDraft = webEndpoint
+					showWebEndpoint = true
+				}
+				NBToolbarButton(
 					systemImage: "plus",
 					style: .icon,
 					placement: .topBarTrailing
 				) {
 					_isAddingPresenting = true
+				}
+			}
+		}
+		.sheet(isPresented: $showWebEndpoint) {
+			NavigationStack {
+				Form {
+					Section("Máy chủ nhận chứng chỉ") {
+						TextField("https://ten-mien/api/certificates/claim", text: $webEndpointDraft)
+							.keyboardType(.URL)
+							.textInputAutocapitalization(.never)
+							.autocorrectionDisabled()
+						Text("Nhập địa chỉ HTTPS của website ký do bạn tin cậy. Sau khi ký trên web, mở liên kết nhận để VietSign tự động nhập chứng chỉ đã cấp.")
+							.font(.footnote)
+							.foregroundStyle(.secondary)
+					}
+					Section {
+						Button("Xóa cấu hình", role: .destructive) {
+							webEndpoint = ""
+							showWebEndpoint = false
+						}
+					}
+				}
+				.navigationTitle("Nhận từ web")
+				.navigationBarTitleDisplayMode(.inline)
+				.toolbar {
+					ToolbarItem(placement: .cancellationAction) {
+						Button("Hủy") { showWebEndpoint = false }
+					}
+					ToolbarItem(placement: .confirmationAction) {
+						Button("Lưu") {
+							if let url = WebCertificateClaim.endpoint(webEndpointDraft) {
+								webEndpoint = url.absoluteString
+								showWebEndpoint = false
+							}
+						}
+						.disabled(WebCertificateClaim.endpoint(webEndpointDraft) == nil)
+					}
 				}
 			}
 		}

@@ -1,0 +1,73 @@
+name: VietSign IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vietsign-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: recursive
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_26.3.0.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.0.app
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks
+      - name: Validate Vietnamese catalog
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          catalog = json.loads(Path("Feather/Resources/Localizable.xcstrings").read_text())
+          missing = [k for k, v in catalog["strings"].items() if not v.get("localizations", {}).get("vi")]
+          assert not missing, missing
+          print(f'Vietnamese localization: {len(catalog["strings"])} keys')
+          PY
+      - name: Build iPhone IPA
+        run: |
+          make iphoneos
+          test -s packages/Feather.ipa
+          mv packages/Feather.ipa packages/VietSign.ipa
+      - name: Verify IPA
+        run: |
+          python3 - <<'PY'
+          import plistlib, zipfile
+          from pathlib import Path
+          p = Path("packages/VietSign.ipa")
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              names = z.namelist()
+              infos = [n for n in names if n.count("/") == 2 and n.startswith("Payload/") and n.endswith(".app/Info.plist")]
+              assert len(infos) == 1, infos
+              info = plistlib.loads(z.read(infos[0]))
+              assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
+              assert info["CFBundleDisplayName"] == "VietSign", info
+              assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
+              assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
+              print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)
+          PY
+          shasum -a 256 packages/VietSign.ipa > packages/VietSign.ipa.sha256
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: VietSign-iOS
+          path: |
+            packages/VietSign.ipa
+            packages/VietSign.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30

@@ -35,7 +35,7 @@ struct SettingsView: View {
 
     
 	private let _donationsUrl = "https://github.com/sponsors/claration"
-	private let _githubUrl = "https://github.com/claration/Feather"
+	private let _githubUrl = "https://github.com/lethanhduy1996/VietSign"
     
 	// MARK: Body
 	var body: some View {

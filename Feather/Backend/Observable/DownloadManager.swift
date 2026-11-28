@@ -15,6 +15,7 @@ class Download: Identifiable, @unchecked Sendable {
 	@Published var bytesDownloaded: Int64 = 0
 	@Published var totalBytes: Int64 = 0
 	@Published var unpackageProgress: Double = 0.0
+    @Published var importStage = "Đang chờ"
 	
 	var overallProgress: Double {
 		onlyArchiving
@@ -49,6 +50,43 @@ class DownloadManager: NSObject, ObservableObject {
 	static let shared = DownloadManager()
 	
 	@Published var downloads: [Download] = []
+    @Published var importError: String?
+    private var pendingLocalImports: [(url: URL, scoped: Bool, download: Download)] = []
+    private var localImportActive = false
+
+    @MainActor
+    func enqueueLocalImports(_ urls: [URL]) {
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            let download = startArchive(from: url, id: "FeatherManualDownload_\(UUID().uuidString)")
+            pendingLocalImports.append((url, scoped, download))
+        }
+        processNextLocalImport()
+    }
+
+    @MainActor
+    private func processNextLocalImport() {
+        guard !localImportActive, !pendingLocalImports.isEmpty else { return }
+        localImportActive = true
+        let job = pendingLocalImports.removeFirst()
+        FR.handlePackageFile(job.url, download: job.download) { error in
+            Task { @MainActor in
+                if job.scoped { job.url.stopAccessingSecurityScopedResource() }
+                if let error {
+                    self.importError = "\(job.download.fileName): \(error.localizedDescription)"
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+                if let index = self.getDownloadIndex(by: job.download.id) {
+                    self.downloads.remove(at: index)
+                }
+                self.localImportActive = false
+                #if !targetEnvironment(macCatalyst)
+                self._updateBackgroundAudioState()
+                #endif
+                self.processNextLocalImport()
+            }
+        }
+    }
 	
 	var manualDownloads: [Download] {
 		downloads.filter { isManualDownload($0.id) }
@@ -177,7 +215,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
 	
 	func handlePachageFile(url: URL, dl: Download) throws {
 		FR.handlePackageFile(url, download: dl) { err in
-			if err != nil {
+			if let err {
+                self.importError = "\(dl.fileName): \(err.localizedDescription)"
 				let generator = UINotificationFeedbackGenerator()
 				generator.notificationOccurred(.error)
 			}

@@ -37,6 +37,14 @@ struct DownloadHeaderView: View {
 			}
 		}
 		.animation(.spring(), value: downloadManager.manualDownloads.count)
+        .alert("Không thể nhập IPA", isPresented: Binding(
+            get: { downloadManager.importError != nil },
+            set: { if !$0 { downloadManager.importError = nil } }
+        )) {
+            Button("OK", role: .cancel) { downloadManager.importError = nil }
+        } message: {
+            Text(downloadManager.importError ?? "")
+        }
 	}
 }
 
@@ -46,6 +54,7 @@ struct DownloadItemView: View {
 	@State private var bytesDownloaded: Int64 = 0
 	@State private var totalBytes: Int64 = 0
 	@State private var unpackageProgress: Double = 0
+    @State private var importStage = "Đang chờ"
 	
 	var body: some View {
 		VStack(alignment: .leading, spacing: 4) {
@@ -53,11 +62,14 @@ struct DownloadItemView: View {
 				.font(.subheadline)
 				.lineLimit(1)
 			
-			ProgressView(value: overallProgress)
+            if download.onlyArchiving {
+                Text(importStage).font(.caption).foregroundStyle(.secondary)
+            }
+			ProgressView(value: max(0, min(1, overallProgress.isFinite ? overallProgress : 0)))
 				.progressViewStyle(.linear)
 			
 			HStack {
-				Text(verbatim: "\(Int(overallProgress * 100))%")
+				Text(verbatim: "\(Int(max(0, min(1, overallProgress.isFinite ? overallProgress : 0)) * 100))%")
 					.contentTransition(.numericText())
 				Spacer()
 				if totalBytes > 0 {
@@ -73,6 +85,7 @@ struct DownloadItemView: View {
 		.onReceive(download.$bytesDownloaded) { self.bytesDownloaded = $0 }
 		.onReceive(download.$totalBytes) { self.totalBytes = $0 }
 		.onReceive(download.$unpackageProgress) { self.unpackageProgress = $0 }
+        .onReceive(download.$importStage) { self.importStage = $0 }
 	}
 	
 	private var overallProgress: Double {

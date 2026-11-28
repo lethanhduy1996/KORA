@@ -36,6 +36,7 @@ enum FR {
 					completion(nil)
 				}
 			} catch {
+				try? await handler.discardImportedPayload()
 				try? await handler.clean()
 				await MainActor.run {
 					completion(error)

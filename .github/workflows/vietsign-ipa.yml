@@ -59,7 +59,7 @@ jobs:
               info = plistlib.loads(z.read(infos[0]))
               assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
               assert info["CFBundleDisplayName"] == "KORA", info
-              assert info["CFBundleShortVersionString"] == "2.0.2", info
+              assert info["CFBundleShortVersionString"] == "2.0.3", info
               assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
               assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)

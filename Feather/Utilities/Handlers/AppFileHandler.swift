@@ -10,7 +10,10 @@ import Zip
 import SwiftUI
 
 final class AppFileHandler: NSObject, @unchecked Sendable {
-	private let _fileManager = FileManager.default
+	private static let extractionQueue = DispatchQueue(label: "kora.import.extract", qos: .utility)
+    private static let maximumBytes: Int64 = 5 * 1024 * 1024 * 1024
+    private var movedPayload = false
+    private let _fileManager = FileManager.default
 	private let _uuid = UUID().uuidString
 	private let _uniqueWorkDir: URL
 	var uniqueWorkDirPayload: URL?
@@ -36,59 +39,108 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 		super.init()
 	}
 	
-	func copy() async throws {
-		try _fileManager.createDirectoryIfNeeded(at: _uniqueWorkDir)
-		
-		let destinationURL = _uniqueWorkDir.appendingPathComponent(_ipa.lastPathComponent)
+    // Coordinate document-provider reads and stream in bounded chunks, off the UI thread.
+    func copy() async throws {
+        let source = _ipa
+        let destination = _uniqueWorkDir.appendingPathComponent(source.lastPathComponent)
+        let download = _download
+        await MainActor.run {
+            download?.importStage = "Đang đọc và sao chép tệp"
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    try self._fileManager.createDirectoryIfNeeded(at: self._uniqueWorkDir)
+                    try self._fileManager.removeFileIfNeeded(at: destination)
+                    var coordinationError: NSError?
+                    var result: Result<Void, Error>?
+                    let coordinator = NSFileCoordinator(filePresenter: nil)
+                    coordinator.coordinate(readingItemAt: source, options: [], error: &coordinationError) { readable in
+                        result = Result {
+                            let size = Int64(try readable.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+                            guard size > 0 else { throw ImportedFileHandlerError.emptyFile }
+                            guard size <= Self.maximumBytes else { throw ImportedFileHandlerError.tooLarge }
+                            if let available = try? self._uniqueWorkDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+                               available < size {
+                                throw ImportedFileHandlerError.insufficientSpace
+                            }
+                            guard self._fileManager.createFile(atPath: destination.path, contents: nil) else {
+                                throw ImportedFileHandlerError.copyFailed
+                            }
+                            let input = try FileHandle(forReadingFrom: readable)
+                            defer { try? input.close() }
+                            let output = try FileHandle(forWritingTo: destination)
+                            defer { try? output.close() }
+                            var copied: Int64 = 0
+                            var last = Date.distantPast
+                            while true {
+                                let count: Int = try autoreleasepool {
+                                    guard let bytes = try input.read(upToCount: 1024 * 1024), !bytes.isEmpty else { return 0 }
+                                    guard copied + Int64(bytes.count) <= Self.maximumBytes else { throw ImportedFileHandlerError.tooLarge }
+                                    try output.write(contentsOf: bytes)
+                                    return bytes.count
+                                }
+                                if count == 0 { break }
+                                copied += Int64(count)
+                                let now = Date()
+                                if now.timeIntervalSince(last) >= 0.2 {
+                                    last = now
+                                    let progress = min(0.2, 0.2 * Double(copied) / Double(size))
+                                    DispatchQueue.main.async { download?.unpackageProgress = progress }
+                                }
+                            }
+                            guard copied == size else { throw ImportedFileHandlerError.copyFailed }
+                        }
+                    }
+                    if let error = coordinationError { throw error }
+                    guard let result else { throw ImportedFileHandlerError.copyFailed }
+                    try result.get()
+                    continuation.resume()
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+        _ipa = destination
+    }
 
-		try _fileManager.removeFileIfNeeded(at: destinationURL)
-		
-		try _fileManager.copyItem(at: _ipa, to: destinationURL)
-		_ipa = destinationURL
-	}
-	
-	func extract() async throws {
-		if _ipa.pathExtension == "ipa" {
-			Zip.addCustomFileExtension("ipa")
-		}
-		if _ipa.pathExtension == "tipa" {
-			Zip.addCustomFileExtension("tipa")
-		}
-		
-		let download = self._download
-		
-		try await withCheckedThrowingContinuation { continuation in
-			DispatchQueue.global(qos: .utility).async {
-				do {
-					try Zip.unzipFile(
-						self._ipa,
-						destination: self._uniqueWorkDir,
-						overwrite: true,
-						password: nil,
-						progress: { progress in
-							if let download = download {
-								DispatchQueue.main.async {
-									download.unpackageProgress = progress
-									
-									#if !targetEnvironment(macCatalyst)
-									if #available(iOS 26.0, *) {
-										BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress)
-									}
-									#endif
-								}
-							}
-						}
-					)
-					
-					self.uniqueWorkDirPayload = self._uniqueWorkDir.appendingPathComponent("Payload")
-					continuation.resume()
-				} catch {
-					continuation.resume(throwing: error)
-				}
-			}
-		}
-	}
-	
+    func extract() async throws {
+        let download = _download
+        await MainActor.run {
+            download?.importStage = "Đang giải nén IPA"
+            download?.unpackageProgress = 0.2
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            Self.extractionQueue.async {
+                do {
+                    Zip.addCustomFileExtension("ipa")
+                    Zip.addCustomFileExtension("tipa")
+                    var last = Date.distantPast
+                    try Zip.unzipFile(self._ipa, destination: self._uniqueWorkDir, overwrite: true, password: nil, progress: { progress in
+                        let now = Date()
+                        guard progress.isFinite, now.timeIntervalSince(last) >= 0.2 else { return }
+                        last = now
+                        let fraction = 0.2 + 0.75 * max(0, min(1, progress))
+                        DispatchQueue.main.async {
+                            if let download = download {
+                                download.unpackageProgress = fraction
+                                #if !targetEnvironment(macCatalyst)
+                                if #available(iOS 26.0, *) {
+                                    BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress)
+                                }
+                                #endif
+                            }
+                        }
+                    })
+                    self.uniqueWorkDirPayload = self._uniqueWorkDir.appendingPathComponent("Payload")
+                    continuation.resume()
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+        await MainActor.run {
+            download?.unpackageProgress = 0.95
+            download?.importStage = "Đang lưu vào thư viện"
+        }
+    }
+
 	func move() async throws {
 		guard let payloadURL = uniqueWorkDirPayload else {
 			throw ImportedFileHandlerError.payloadNotFound
@@ -101,37 +153,42 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 		}
 		
 		try _fileManager.moveItem(at: payloadURL, to: destinationURL)
+		movedPayload = true
 		
 		try? _fileManager.removeItem(at: _uniqueWorkDir)
 	}
 	
-	func addToDatabase() async throws {
-		let app = try await _directory()
-		
-		guard let appUrl = _fileManager.getPath(in: app, for: "app") else {
-			return
-		}
-		
-		let bundle = Bundle(url: appUrl)
-		
-		Storage.shared.addImported(
-			uuid: _uuid,
-			source: _sourceProvenance?.sourceRepositoryURL,
-			appName: bundle?.name,
-			appIdentifier: bundle?.bundleIdentifier,
-			appVersion: bundle?.version,
-			appIcon: bundle?.iconFileName
-		) { _ in }
-		
-		if let sourceProvenance = _sourceProvenance {
-			Storage.shared.addSourceMetadata(
-				for: _uuid,
-				kind: .imported,
-				provenance: sourceProvenance
-			)
-		}
-	}
-	
+    func addToDatabase() async throws {
+        let app = try await _directory()
+        guard let appUrl = _fileManager.getPath(in: app, for: "app"), let bundle = Bundle(url: appUrl),
+              let identifier = bundle.bundleIdentifier else {
+            throw ImportedFileHandlerError.payloadNotFound
+        }
+        let name = bundle.name
+        let version = bundle.version
+        let icon = bundle.iconFileName
+        let uuid = _uuid
+        let provenance = _sourceProvenance
+        let download = _download
+        try await MainActor.run {
+            var failure: Error?
+            Storage.shared.addImported(uuid: uuid, source: provenance?.sourceRepositoryURL,
+                appName: name, appIdentifier: identifier, appVersion: version, appIcon: icon) { failure = $0 }
+            if let failure { throw failure }
+            if let provenance {
+                Storage.shared.addSourceMetadata(for: uuid, kind: .imported, provenance: provenance)
+            }
+            download?.unpackageProgress = 1
+        }
+    }
+
+    func discardImportedPayload() async throws {
+        if movedPayload {
+            let destination = try await _directory()
+            try _fileManager.removeFileIfNeeded(at: destination)
+        }
+    }
+
 	private func _directory() async throws -> URL {
 		// Documents/Feather/Unsigned/\(UUID)
 		_fileManager.unsigned(_uuid)
@@ -142,6 +199,15 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 	}
 }
 
-private enum ImportedFileHandlerError: Error {
-	case payloadNotFound
+private enum ImportedFileHandlerError: LocalizedError {
+    case payloadNotFound, emptyFile, tooLarge, insufficientSpace, copyFailed
+    var errorDescription: String? {
+        switch self {
+        case .payloadNotFound: return "IPA không chứa ứng dụng hợp lệ trong Payload."
+        case .emptyFile: return "Tệp trống hoặc chưa tải xong."
+        case .tooLarge: return "Tệp vượt giới hạn nhập 5 GiB."
+        case .insufficientSpace: return "Không đủ dung lượng trống để sao chép IPA."
+        case .copyFailed: return "Không thể sao chép đầy đủ tệp IPA."
+        }
+    }
 }

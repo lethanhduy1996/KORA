@@ -8,6 +8,7 @@
 import SwiftUI
 import CoreData
 import NimbleViews
+import UniformTypeIdentifiers
 
 // MARK: - View
 struct LibraryView: View {
@@ -212,22 +213,14 @@ struct LibraryView: View {
 				SigningView(app: app.base)
 					.compatNavigationTransition(id: app.base.uuid ?? "", ns: _namespace)
 			}
-			.sheet(isPresented: $_isImportingPresenting) {
-				FileImporterRepresentableView(
-					allowedContentTypes:  [.ipa, .tipa],
-					allowsMultipleSelection: true,
-					onDocumentsPicked: { urls in
-						guard !urls.isEmpty else { return }
-						
-						for url in urls {
-							let id = "FeatherManualDownload_\(UUID().uuidString)"
-							let dl = downloadManager.startArchive(from: url, id: id)
-							try? downloadManager.handlePachageFile(url: url, dl: dl)
-						}
-					}
-				)
-				.ignoresSafeArea()
-			}
+            .fileImporter(isPresented: $_isImportingPresenting, allowedContentTypes: [.ipa, .tipa], allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls):
+                    downloadManager.enqueueLocalImports(urls)
+                case .failure(let error):
+                    downloadManager.importError = error.localizedDescription
+                }
+            }
 			.alert(.localized("Import from URL"), isPresented: $_isDownloadingPresenting) {
 				TextField(.localized("URL"), text: $_alertDownloadString)
 					.textInputAutocapitalization(.never)

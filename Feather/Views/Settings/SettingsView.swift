@@ -34,7 +34,6 @@ struct SettingsView: View {
 	}
 
     
-	private let _donationsUrl = "https://github.com/sponsors/claration"
 	private let _githubUrl = "https://github.com/lethanhduy1996/VietSign"
     
 	// MARK: Body
@@ -46,11 +45,9 @@ struct SettingsView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
-                #if !NIGHTLY && !DEBUG
-					SettingsDonationCellView(site: _donationsUrl)
-				#endif
                 
-				_feedback()
+				_designer()
+			_feedback()
                 
 				Section {
 					NavigationLink(destination: AppearanceView()) {
@@ -108,6 +105,25 @@ struct SettingsView: View {
 
 // MARK: - View extension
 extension SettingsView {
+    @ViewBuilder
+    private func _designer() -> some View {
+        Section("Thông tin KORA") {
+            LabeledContent {
+                Text("MTP Tung").foregroundStyle(.secondary)
+            } label: {
+                Label("Nhà thiết kế", systemImage: "person.crop.circle")
+            }
+            Link(destination: URL(string: "https://t.me/lethanhduyy")!) {
+                HStack {
+                    Label("Telegram", systemImage: "paperplane.fill")
+                    Spacer()
+                    Text("@lethanhduyy").foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.right").font(.caption)
+                }
+            }
+        }
+    }
+
 	@ViewBuilder
 	private func _feedback() -> some View {
 		Section {

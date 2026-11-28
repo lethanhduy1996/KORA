@@ -11,15 +11,18 @@ import UniformTypeIdentifiers
 public struct FileImporterRepresentableView: UIViewControllerRepresentable {
 	public var allowedContentTypes: [UTType]
 	public var allowsMultipleSelection: Bool = false
+	public var asCopy: Bool = true
 	public var onDocumentsPicked: ([URL]) -> Void
 	
 	public init(
 		allowedContentTypes: [UTType],
 		allowsMultipleSelection: Bool = false,
+		asCopy: Bool = true,
 		onDocumentsPicked: @escaping ([URL]) -> Void
 	) {
 		self.allowedContentTypes = allowedContentTypes
 		self.allowsMultipleSelection = allowsMultipleSelection
+		self.asCopy = asCopy
 		self.onDocumentsPicked = onDocumentsPicked
 	}
 	
@@ -28,13 +31,15 @@ public struct FileImporterRepresentableView: UIViewControllerRepresentable {
 	}
 	
 	public func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-		let picker = UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes, asCopy: true)
+		let picker = UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes, asCopy: asCopy)
 		picker.delegate = context.coordinator
 		picker.allowsMultipleSelection = allowsMultipleSelection
 		return picker
 	}
 	
-	public func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+	public func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {
+		context.coordinator.onDocumentsPicked = onDocumentsPicked
+	}
 	
 	public class Coordinator: NSObject, UIDocumentPickerDelegate {
 		var onDocumentsPicked: ([URL]) -> Void

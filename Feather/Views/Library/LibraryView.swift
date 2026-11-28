@@ -19,6 +19,7 @@ struct LibraryView: View {
 	@State private var _selectedSigningAppPresenting: AnyApp?
 	@State private var _selectedInstallAppPresenting: AnyApp?
 	@State private var _isImportingPresenting = false
+	@State private var _importMultiple = false
 	@State private var _isDownloadingPresenting = false
 	@State private var _alertDownloadString: String = "" // for _isDownloadingPresenting
 	@State private var _updateCheckRotation = 0.0
@@ -77,7 +78,7 @@ struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         KoraBanner(title: "Kho IPA", subtitle: "Quản lý tệp đã nhập và ứng dụng đã ký", symbol: "shippingbox.fill")
                         HStack(spacing: 12) {
-                            Button { _isImportingPresenting = true } label: {
+                            Button { _importMultiple = false; _isImportingPresenting = true } label: {
                                 Label("Nhập tệp", systemImage: "folder.fill").frame(maxWidth: .infinity)
                             }.buttonStyle(.borderedProminent)
                             Button { _isDownloadingPresenting = true } label: {
@@ -213,13 +214,18 @@ struct LibraryView: View {
 				SigningView(app: app.base)
 					.compatNavigationTransition(id: app.base.uuid ?? "", ns: _namespace)
 			}
-            .fileImporter(isPresented: $_isImportingPresenting, allowedContentTypes: [.ipa, .tipa], allowsMultipleSelection: true) { result in
-                switch result {
-                case .success(let urls):
-                    downloadManager.enqueueLocalImports(urls)
-                case .failure(let error):
-                    downloadManager.importError = error.localizedDescription
-                }
+            .sheet(isPresented: $_isImportingPresenting) {
+                FileImporterRepresentableView(
+                    allowedContentTypes: [.ipa, .tipa],
+                    allowsMultipleSelection: _importMultiple,
+                    asCopy: false,
+                    onDocumentsPicked: { urls in
+                        _isImportingPresenting = false
+                        guard !urls.isEmpty else { return }
+                        downloadManager.enqueueLocalImports(urls)
+                    }
+                )
+                .ignoresSafeArea()
             }
 			.alert(.localized("Import from URL"), isPresented: $_isDownloadingPresenting) {
 				TextField(.localized("URL"), text: $_alertDownloadString)
@@ -255,8 +261,13 @@ extension LibraryView {
 	@ViewBuilder
 	private func _importActions() -> some View {
 		Button(.localized("Import from Files"), systemImage: "folder") {
+            _importMultiple = false
 			_isImportingPresenting = true
 		}
+        Button("Nhập nhiều IPA", systemImage: "folder.badge.plus") {
+            _importMultiple = true
+            _isImportingPresenting = true
+        }
 		Button(.localized("Import from URL"), systemImage: "globe") {
 			_isDownloadingPresenting = true
 		}

@@ -38,6 +38,8 @@ extension ServerInstaller {
 		return comps.url!
 	}
 	
+    static let koraDefaultEdgeBase = "https://kora-install.duylethanh067.workers.dev"
+
     static func koraEdgeBase(_ raw: String) -> URL? {
         guard let c = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               c.scheme == "https", let host = c.host, !host.isEmpty,
@@ -47,13 +49,14 @@ extension ServerInstaller {
     }
 
     var externalServerLink: String {
-        let raw = UserDefaults.standard.string(forKey: "kora.install.edgeBase") ?? ""
+        let raw = UserDefaults.standard.string(forKey: "kora.install.edgeBase") ?? Self.koraDefaultEdgeBase
         var c = URLComponents()
         if let base = Self.koraEdgeBase(raw) {
             c = URLComponents(url: base, resolvingAgainstBaseURL: false)!
             c.path = "/v1/edge/manifest.plist"
         } else {
-            c = URLComponents(string: "https://api.palera.in/genPlist")!
+            c = URLComponents(string: Self.koraDefaultEdgeBase)!
+            c.path = "/v1/edge/manifest.plist"
         }
         c.queryItems = [
             URLQueryItem(name: "bundleid", value: app.identifier ?? ""),

@@ -48,12 +48,12 @@ extension ServerView {
 
 // MARK: - View
 struct ServerView: View {
-	@AppStorage("kora.install.edgeBase") private var edgeBase = ""
+	@AppStorage("kora.install.edgeBase") private var edgeBase = ServerInstaller.koraDefaultEdgeBase
     @State private var edgeDraft = ""
     @State private var edgeStatus = ""
     @State private var edgeTesting = false
     @AppStorage("Feather.ipFix") private var _ipFix: Bool = false
-	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 0
+	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 1
 	private let _serverMethods: [String] = [.localized("Fully Local"), .localized("Semi Local")]
 	
 	private let _dataService = NBFetchService()
@@ -73,7 +73,7 @@ struct ServerView: View {
 			}
 			
             Section("KORA Edge") {
-                TextField("https://kora-install.example.workers.dev", text: $edgeDraft)
+                TextField(ServerInstaller.koraDefaultEdgeBase, text: $edgeDraft)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -102,10 +102,11 @@ struct ServerView: View {
                     }
                 }.disabled(edgeTesting || ServerInstaller.koraEdgeBase(edgeDraft) == nil)
                 if !edgeStatus.isEmpty { Text(edgeStatus).font(.footnote) }
-                Button("Xóa máy chủ riêng", role: .destructive) {
-                    edgeBase = ""
-                    edgeDraft = ""
-                    edgeStatus = "Đã trở về cấu hình gốc."
+                Button("Khôi phục máy chủ mặc định") {
+                    edgeBase = ServerInstaller.koraDefaultEdgeBase
+                    edgeDraft = edgeBase
+                    _serverMethod = 1
+                    edgeStatus = "Đã khôi phục KORA Edge mặc định."
                 }
                 Text("Dùng chế độ bán cục bộ để gửi metadata tạo manifest; IPA vẫn truyền trên thiết bị. Không gửi chứng chỉ. R2 là dịch vụ riêng, chưa nối với màn cài đặt này.")
                     .font(.footnote).foregroundStyle(.secondary)

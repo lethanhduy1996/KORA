@@ -13,6 +13,26 @@ import Security
 
 @main
 struct FeatherApp: App {
+    init() {
+        let defaults = UserDefaults.standard
+        // One-time migration for KORA 2.0.0 users; preserve custom endpoints
+        // and the separate iDevice installation mode.
+        if !defaults.bool(forKey: "kora.install.defaults.v1") {
+            let existing = defaults.string(forKey: "kora.install.edgeBase") ?? ""
+            if existing.isEmpty || existing.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == ServerInstaller.koraDefaultEdgeBase {
+                defaults.set(ServerInstaller.koraDefaultEdgeBase, forKey: "kora.install.edgeBase")
+                if defaults.integer(forKey: "Feather.installationMethod") == 0 {
+                    defaults.set(1, forKey: "Feather.serverMethod")
+                }
+            }
+            defaults.set(true, forKey: "kora.install.defaults.v1")
+        }
+        defaults.register(defaults: [
+            "kora.install.edgeBase": ServerInstaller.koraDefaultEdgeBase,
+            "Feather.serverMethod": 1
+        ])
+    }
+
 	@UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 	
 	let heartbeat = HeartbeatManager.shared

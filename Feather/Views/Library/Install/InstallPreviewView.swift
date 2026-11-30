@@ -17,7 +17,7 @@ struct InstallPreviewView: View {
 	@AppStorage("Feather.useShareSheetForArchiving") private var _useShareSheet: Bool = false
 	@AppStorage("Feather.installationMethod") private var _installationMethod: Int = 0
 	@AppStorage("Feather.serverMethod") private var _serverMethod: Int = 1
-	@State private var _isWebviewPresenting = false
+	@State private var _didRequestInstall = false
 	@State private var progressTask: Task<Void, Never>?
 	
 	var app: AppInfoPresentable
@@ -53,21 +53,11 @@ struct InstallPreviewView: View {
 		.background(Color(UIColor.secondarySystemBackground))
 		.cornerRadius(cornerRadius)
 		.padding()
-		.sheet(isPresented: $_isWebviewPresenting) {
-			SafariRepresentableView(url: installer.pageEndpoint).ignoresSafeArea()
-		}
 		.onReceive(viewModel.$status) { newStatus in
 			if _installationMethod == 0 {
-				if case .ready = newStatus {
-					if _serverMethod == 0 {
-						UIApplication.shared.open(URL(string: installer.iTunesLink)!)
-					} else if _serverMethod == 1 {
-						_isWebviewPresenting = true
-					}
-				}
-				
-				if case .sendingPayload = newStatus, _serverMethod == 1 {
-					_isWebviewPresenting = false
+				if case .ready = newStatus, !_didRequestInstall {
+					_didRequestInstall = true
+					_openInstallLink()
 				}
 				
 				if case .installing = newStatus {
@@ -121,7 +111,12 @@ struct InstallPreviewView: View {
 	@ViewBuilder
 	private func _button() -> some View {
 		ZStack {
-			if viewModel.isCompleted {
+			if case .ready = viewModel.status, _installationMethod == 0 {
+				Button { _openInstallLink() } label: {
+					NBButton("Install", systemImage: "", style: .text)
+				}
+				.padding()
+			} else if viewModel.isCompleted {
 				Button {
 					UIApplication.openApp(with: app.identifier ?? "")
 				} label: {
@@ -135,6 +130,19 @@ struct InstallPreviewView: View {
 		.animation(.easeInOut(duration: 0.3), value: viewModel.isCompleted)
 	}
 	
+	private func _openInstallLink() {
+		let link = _serverMethod == 0 ? installer.iTunesLink : installer.iTunesLinkExternal
+		guard let url = URL(string: link) else { return }
+		UIApplication.shared.open(url, options: [:]) { accepted in
+			if !accepted {
+				UIAlertController.showAlertWithOk(
+					title: .localized("Install"),
+					message: "Unable to open the installation link. Please try again."
+				)
+			}
+		}
+	}
+
 	private func _install() {
 		guard isSharing || app.identifier != Bundle.main.bundleIdentifier! || _installationMethod == 1 else {
 			UIAlertController.showAlertWithOk(

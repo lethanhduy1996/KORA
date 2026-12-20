@@ -113,14 +113,14 @@ struct InstallPreviewView: View {
 		ZStack {
 			if case .ready = viewModel.status, _installationMethod == 0 {
 				Button { _openInstallLink() } label: {
-					NBButton("Install", systemImage: "", style: .text)
+					NBButton(.localized("Install"), systemImage: "", style: .text)
 				}
 				.padding()
 			} else if viewModel.isCompleted {
 				Button {
 					UIApplication.openApp(with: app.identifier ?? "")
 				} label: {
-					NBButton("Open", systemImage: "", style: .text)
+					NBButton(.localized("Open"), systemImage: "", style: .text)
 				}
 				.padding()
 				.compatTransition()
@@ -137,7 +137,7 @@ struct InstallPreviewView: View {
 			if !accepted {
 				UIAlertController.showAlertWithOk(
 					title: .localized("Install"),
-					message: "Unable to open the installation link. Please try again."
+					message: "Không thể mở liên kết cài đặt. Vui lòng thử lại."
 				)
 			}
 		}

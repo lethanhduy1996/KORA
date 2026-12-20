@@ -34,7 +34,7 @@ struct SettingsView: View {
 	}
 
     
-	private let _githubUrl = "https://github.com/lethanhduy1996/VietSign"
+	private let _githubUrl = "https://github.com/lethanhduy1996/KORA"
     
 	// MARK: Body
 	var body: some View {
@@ -46,9 +46,7 @@ struct SettingsView: View {
                         .listRowBackground(Color.clear)
                 }
                 
-				_designer()
-			_feedback()
-                
+
 				Section {
 					NavigationLink(destination: AppearanceView()) {
 						Label("Chủ đề & màu sắc", systemImage: "paintpalette.fill")
@@ -90,6 +88,8 @@ struct SettingsView: View {
 				}
                 
 				_directories()
+				_designer()
+				_feedback()
                 
 				Section {
 					NavigationLink(destination: ResetView()) {

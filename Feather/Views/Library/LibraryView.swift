@@ -27,6 +27,7 @@ struct LibraryView: View {
 	// MARK: Selection State
 	@State private var _selectedAppUUIDs: Set<String> = []
 	@State private var _editMode: EditMode = .inactive
+	@State private var _confirmBulkDelete = false
 	
 	@State private var _searchText = ""
 	@State private var _selectedScope: Scope = .all
@@ -71,11 +72,30 @@ struct LibraryView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView("Kho IPA") {
+		NBNavigationView("Ứng dụng") {
 			NBListAdaptable {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        KoraBanner(title: "Kho IPA", subtitle: "Quản lý tệp đã nhập và ứng dụng đã ký", symbol: "shippingbox.fill")
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Kho ứng dụng").font(.title2.weight(.bold))
+                                Text("Quản lý IPA của bạn").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "square.grid.2x2.fill")
+                                .font(.title2.weight(.semibold))
+                                .foregroundStyle(KoraTheme.amber)
+                        }
+                        HStack(spacing: 12) {
+                            _summary("Chưa ký", count: _importedApps.count, symbol: "doc.zipper")
+                            _summary("Đã ký", count: _signedApps.count, symbol: "checkmark.seal")
+                        }
+                        Picker("Trạng thái ứng dụng", selection: $_selectedScope) {
+                            ForEach(Scope.allCases, id: \.self) { scope in
+                                Text(scope.displayName).tag(scope)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                         HStack(spacing: 12) {
                             Button { KoraDocumentPicker.shared.present(multiple: false, asCopy: true) } label: {
                                 Label("Nhập tệp", systemImage: "folder.fill").frame(maxWidth: .infinity)
@@ -126,7 +146,7 @@ struct LibraryView: View {
 					_selectedScope == .all || _selectedScope == .imported
 				{
 					NBSection(
-						.localized("Imported"),
+						"Chưa ký",
 						secondary: _filteredImportedApps.count.description
 					) {
 						ForEach(_filteredImportedApps, id: \.uuid) { app in
@@ -141,34 +161,32 @@ struct LibraryView: View {
 						}
 					}
 				}
+                if (_selectedScope == .signed && _filteredSignedApps.isEmpty) ||
+                    (_selectedScope == .imported && _filteredImportedApps.isEmpty) ||
+                    (_selectedScope == .all && _filteredSignedApps.isEmpty && _filteredImportedApps.isEmpty) {
+                    Section {
+                        VStack(spacing: 10) {
+                            Image(systemName: "tray")
+                                .font(.system(size: 34, weight: .light))
+                                .foregroundStyle(.secondary)
+                            Text(_searchText.isEmpty ? "Chưa có ứng dụng" : "Không tìm thấy ứng dụng")
+                                .font(.headline)
+                            Text(_searchText.isEmpty ? "Nhập IPA để bắt đầu." : "Thử từ khóa khác hoặc đổi bộ lọc.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 26)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+                }
 			}
-			.searchable(text: $_searchText, placement: .platform())
-			.compatSearchScopes($_selectedScope) {
-				ForEach(Scope.allCases, id: \.displayName) { scope in
-					Text(scope.displayName).tag(scope)
-				}
-			}
+			.searchable(text: $_searchText, placement: .platform(), prompt: "Tìm tên ứng dụng")
 			.scrollDismissesKeyboard(.interactively)
-			.overlay {
-				if
-					_filteredSignedApps.isEmpty,
-					_filteredImportedApps.isEmpty,
-                    !_searchText.isEmpty
-				{
-					if #available(iOS 17, *) {
-						ContentUnavailableView {
-							Label(.localized("No Apps"), systemImage: "questionmark.app.fill")
-						} description: {
-							Text(.localized("Get started by importing your first IPA file."))
-						} actions: {
-							Menu {
-								_importActions()
-							} label: {
-								NBButton(.localized("Import"), style: .text)
-							}
-						}
-					}
-				}
+			.onChange(of: _selectedScope) { _ in
+				_selectedAppUUIDs.removeAll()
 			}
 			.toolbar {
 				ToolbarItem(placement: .topBarLeading) {
@@ -181,7 +199,7 @@ struct LibraryView: View {
 						systemImage: "trash",
 						isDisabled: _selectedAppUUIDs.isEmpty
 					) {
-						_bulkDeleteSelectedApps()
+						_confirmBulkDelete = true
 					}
 				} else {
 					ToolbarItem(placement: .topBarTrailing) {
@@ -211,6 +229,10 @@ struct LibraryView: View {
 						_importActions()
 					}
 				}
+			}
+			.confirmationDialog("Xóa ứng dụng đã chọn?", isPresented: $_confirmBulkDelete, titleVisibility: .visible) {
+				Button("Xóa", role: .destructive) { _bulkDeleteSelectedApps() }
+				Button("Hủy", role: .cancel) { }
 			}
 			.environment(\.editMode, $_editMode)
 			.sheet(item: $_selectedInfoAppPresenting) { app in
@@ -256,6 +278,20 @@ struct LibraryView: View {
 
 // MARK: - Extension: View
 extension LibraryView {
+    private func _summary(_ title: String, count: Int, symbol: String) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol).foregroundStyle(KoraTheme.amber)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(count.formatted()).font(.title3.weight(.bold)).monospacedDigit()
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
 	@ViewBuilder
 	private func _importActions() -> some View {
 		Button(.localized("Import from Files"), systemImage: "folder") {
@@ -337,7 +373,7 @@ extension LibraryView {
 
 // MARK: - Extension: View (Sort)
 extension LibraryView {
-	enum Scope: CaseIterable {
+	enum Scope: CaseIterable, Hashable {
 		case all
 		case signed
 		case imported
@@ -346,7 +382,7 @@ extension LibraryView {
 			switch self {
 			case .all: return .localized("All")
 			case .signed: return .localized("Signed")
-			case .imported: return .localized("Imported")
+			case .imported: return "Chưa ký"
 			}
 		}
 	}

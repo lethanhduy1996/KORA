@@ -51,7 +51,7 @@ struct LibraryCellView: View {
 		let isRegular = horizontalSizeClass != .compact
 		let isEditing = editMode?.wrappedValue == .active
 		
-		HStack(spacing: 18) {
+		HStack(spacing: 12) {
 			if isEditing {
 				Button {
 					_toggleSelection()
@@ -65,17 +65,26 @@ struct LibraryCellView: View {
 			
 			_appIcon(for: app)
 			
-			NBTitleWithSubtitleView(
-				title: app.name ?? .localized("Unknown"),
-				subtitle: _desc,
-				linelimit: 0
-			)
+			VStack(alignment: .leading, spacing: 4) {
+                Text(app.name ?? .localized("Unknown"))
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(_desc)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Label(app.isSigned ? "Đã ký" : "Chưa ký", systemImage: app.isSigned ? "checkmark.seal" : "doc")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(app.isSigned ? Color.green : Color.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 			
 			if !isEditing {
 				_buttonActions(for: app)
 			}
 		}
-		.padding(isRegular ? 12 : 0)
+		.padding(.vertical, isRegular ? 12 : 7)
+		.padding(.horizontal, isRegular ? 12 : 0)
 		.background(
 			isRegular
 				? RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -136,7 +145,7 @@ struct LibraryCellView: View {
 // MARK: - Extension: View
 extension LibraryCellView {
 	private func _appIcon(for app: AppInfoPresentable) -> some View {
-		FRAppIconView(app: app, size: 57)
+		FRAppIconView(app: app, size: 52)
 			.overlay(alignment: .topTrailing) {
 				if updateManager.update(for: app) != nil {
 					Image(systemName: "arrow.down.circle.fill")

@@ -1,6 +1,8 @@
 import SwiftUI
 import CoreData
 import NimbleViews
+import NimbleExtensions
+import UIKit
 
 enum KoraTheme {
     static let amber = Color(red: 0.89, green: 0.36, blue: 0.10)
@@ -46,8 +48,8 @@ private enum KoraTab: Hashable, CaseIterable {
     case home, library, sources, certificates, settings
     var title: String {
         switch self {
-        case .home: return "Tổng quan"
-        case .library: return "IPA"
+        case .home: return "Tệp"
+        case .library: return "Ứng dụng"
         case .sources: return "Nguồn"
         case .certificates: return "Chứng chỉ"
         case .settings: return "Cài đặt"
@@ -55,17 +57,17 @@ private enum KoraTab: Hashable, CaseIterable {
     }
     var icon: String {
         switch self {
-        case .home: return "house.fill"
-        case .library: return "shippingbox.fill"
+        case .home: return "folder"
+        case .library: return "square.grid.2x2"
         case .sources: return "globe"
-        case .certificates: return "key.fill"
+        case .certificates: return "checkmark.seal"
         case .settings: return "slider.horizontal.3"
         }
     }
 }
 
 struct VariedTabbarView: View {
-    @State private var selection: KoraTab = .home
+    @State private var selection: KoraTab = .library
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
     var body: some View {
         TabView(selection: $selection) {
@@ -91,6 +93,8 @@ struct VariedTabbarView: View {
 
 private struct KoraHomeView: View {
     @Binding var selection: KoraTab
+    @Environment(\.openURL) private var openURL
+    @State private var showFileError = false
     @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Imported.date, ascending: false)]) private var imported: FetchedResults<Imported>
     @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Signed.date, ascending: false)]) private var signed: FetchedResults<Signed>
     @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)]) private var certificates: FetchedResults<CertificatePair>
@@ -102,19 +106,22 @@ private struct KoraHomeView: View {
                         KoraMark()
                         VStack(alignment: .leading, spacing: 3) {
                             Text("KORA").font(.system(size: 28, weight: .black, design: .rounded))
-                            Text("Không gian quản lý IPA").font(.subheadline).foregroundStyle(.secondary)
+                            Text("Tệp và kho lưu trữ").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button { selection = .settings } label: {
                             Image(systemName: "slider.horizontal.3").font(.title3.weight(.semibold)).padding(12)
                         }.buttonStyle(.bordered).accessibilityLabel("Cài đặt")
                     }
-                    KoraBanner(title: "Bắt đầu với IPA", subtitle: "Nhập tệp, chọn chứng chỉ và ký ứng dụng của bạn.", symbol: "shippingbox.fill")
+                    KoraBanner(title: "Tệp của tôi", subtitle: "Mở thư mục KORA trong ứng dụng Tệp của iOS.", symbol: "folder.fill")
                     HStack(spacing: 10) {
                         metric("Đã nhập", imported.count, "tray.and.arrow.down", .library)
                         metric("Đã ký", signed.count, "checkmark.seal.fill", .library)
                         metric("Chứng chỉ", certificates.count, "key.fill", .certificates)
                     }
+                    Text("Thư mục").font(.title3.weight(.bold))
+                    fileAction("Tệp KORA", "Mở thư mục tài liệu", "folder", URL.documentsDirectory)
+                    fileAction("Kho lưu trữ", "Các gói IPA đã xuất", "archivebox", FileManager.default.archives)
                     Text("Thao tác nhanh").font(.title3.weight(.bold))
                     action("Quản lý IPA", "Nhập, ký và cài đặt ứng dụng", "shippingbox", .library)
                     action("Chứng chỉ", "Nhập P12 hoặc nhận từ web", "key.horizontal", .certificates)
@@ -128,7 +135,39 @@ private struct KoraHomeView: View {
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationBarHidden(true)
+            .alert("Không thể mở thư mục", isPresented: $showFileError) {
+                Button("Đóng", role: .cancel) { }
+            } message: {
+                Text("Mở ứng dụng Tệp và tìm thư mục KORA trong Trên iPhone của tôi.")
+            }
         }
+    }
+    private func fileAction(_ title: String, _ subtitle: String, _ icon: String, _ url: URL) -> some View {
+        Button {
+            guard let destination = url.toSharedDocumentsURL() else {
+                showFileError = true
+                return
+            }
+            openURL(destination) { accepted in
+                if !accepted { showFileError = true }
+            }
+        } label: {
+            HStack(spacing: 13) {
+                Image(systemName: icon)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(KoraTheme.amber)
+                    .frame(width: 44, height: 44)
+                    .background(KoraTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        }.buttonStyle(.plain)
     }
     private func metric(_ title: String, _ count: Int, _ icon: String, _ tab: KoraTab) -> some View {
         Button { selection = tab } label: {

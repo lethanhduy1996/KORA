@@ -90,7 +90,7 @@ struct CertificatesView: View {
 							.keyboardType(.URL)
 							.textInputAutocapitalization(.never)
 							.autocorrectionDisabled()
-						Text("Nhập địa chỉ HTTPS của website ký do bạn tin cậy. Sau khi ký trên web, mở liên kết nhận để VietSign tự động nhập chứng chỉ đã cấp.")
+						Text("Nhập địa chỉ HTTPS của website ký do bạn tin cậy. Sau khi ký trên web, mở liên kết nhận để KORA tự động nhập chứng chỉ đã cấp.")
 							.font(.footnote)
 							.foregroundStyle(.secondary)
 					}

@@ -48,12 +48,27 @@ struct SigningView: View {
 		NBNavigationView("", displayMode: .inline) {
 			Form {
                 Section {
-                    KoraBanner(title: "Ký ứng dụng", subtitle: app.name ?? "IPA", symbol: "signature")
+                    HStack(spacing: 14) {
+                        FRAppIconView(app: app, size: 58)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(app.name ?? "Ứng dụng").font(.headline)
+                            Text(app.identifier ?? "Không rõ mã ứng dụng")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            if let version = app.version {
+                                Text("Phiên bản: \(version)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(15)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
-				_customizationOptions(for: app)
 				_cert()
+				_customizationOptions(for: app)
 				_customizationProperties(for: app)
 				
 				// horrible
@@ -85,7 +100,7 @@ struct SigningView: View {
 			.toolbar {
 				NBToolbarButton(role: .dismiss)
 				ToolbarItem(placement: .principal) {
-					Text("KORA").font(.headline.weight(.black)).foregroundStyle(KoraTheme.amber)
+					Text("Ký ứng dụng").font(.headline)
 				}
 				NBToolbarButton(
 					.localized("Reset"),

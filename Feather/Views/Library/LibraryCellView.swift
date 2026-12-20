@@ -73,9 +73,6 @@ struct LibraryCellView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                Label(app.isSigned ? "Đã ký" : "Chưa ký", systemImage: app.isSigned ? "checkmark.seal" : "doc")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(app.isSigned ? Color.green : Color.secondary)
                 if let signed = app as? Signed, let date = signed.date {
                     Text("Ký lúc " + date.formatted(date: .numeric, time: .shortened))
                         .font(.caption2).foregroundStyle(.secondary)
@@ -87,7 +84,7 @@ struct LibraryCellView: View {
 				_buttonActions(for: app)
 			}
 		}
-		.padding(.vertical, isRegular ? 12 : 7)
+		.padding(.vertical, isRegular ? 9 : 4)
 		.padding(.horizontal, isRegular ? 12 : 0)
 		.background(
 			isRegular
@@ -149,7 +146,7 @@ struct LibraryCellView: View {
 // MARK: - Extension: View
 extension LibraryCellView {
 	private func _appIcon(for app: AppInfoPresentable) -> some View {
-		FRAppIconView(app: app, size: 52)
+		FRAppIconView(app: app, size: 44)
 			.overlay(alignment: .topTrailing) {
 				if updateManager.update(for: app) != nil {
 					Image(systemName: "arrow.down.circle.fill")
@@ -260,7 +257,7 @@ extension LibraryCellView {
 					selectedSigningAppPresenting = AnyApp(base: app)
 				} label: {
 					FRExpirationPillView(
-						title: .localized("Sign"),
+						title: "Ký",
 						revoked: false,
 						expiration: nil
 					)

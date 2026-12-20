@@ -3,6 +3,8 @@ import CoreData
 import NimbleViews
 import NimbleExtensions
 import UIKit
+import UniformTypeIdentifiers
+import QuickLook
 
 enum KoraTheme {
     static let amber = Color(red: 0.89, green: 0.36, blue: 0.10)
@@ -45,12 +47,11 @@ struct KoraBanner: View {
 }
 
 private enum KoraTab: Hashable, CaseIterable {
-    case home, library, sources, certificates, settings
+    case home, library, certificates, settings
     var title: String {
         switch self {
         case .home: return "Tệp"
         case .library: return "Ứng dụng"
-        case .sources: return "Nguồn"
         case .certificates: return "Chứng chỉ"
         case .settings: return "Cài đặt"
         }
@@ -59,7 +60,6 @@ private enum KoraTab: Hashable, CaseIterable {
         switch self {
         case .home: return "folder"
         case .library: return "square.grid.2x2"
-        case .sources: return "globe"
         case .certificates: return "checkmark.seal"
         case .settings: return "slider.horizontal.3"
         }
@@ -67,7 +67,7 @@ private enum KoraTab: Hashable, CaseIterable {
 }
 
 struct VariedTabbarView: View {
-    @State private var selection: KoraTab = .library
+    @State private var selection: KoraTab = .home
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
     var body: some View {
         TabView(selection: $selection) {
@@ -77,9 +77,7 @@ struct VariedTabbarView: View {
             LibraryView()
                 .tabItem { Label(KoraTab.library.title, systemImage: KoraTab.library.icon) }
                 .tag(KoraTab.library)
-            SourcesView()
-                .tabItem { Label(KoraTab.sources.title, systemImage: KoraTab.sources.icon) }
-                .tag(KoraTab.sources)
+
             NBNavigationView("Chứng chỉ") { CertificatesView() }
                 .tabItem { Label(KoraTab.certificates.title, systemImage: KoraTab.certificates.icon) }
                 .tag(KoraTab.certificates)
@@ -87,93 +85,332 @@ struct VariedTabbarView: View {
                 .tabItem { Label(KoraTab.settings.title, systemImage: KoraTab.settings.icon) }
                 .tag(KoraTab.settings)
         }
-        .tint(Color(hex: tintHex))
+        .tint(tintHex.uppercased() == "#E35C1A" ? Color.blue : Color(hex: tintHex))
     }
 }
 
+
 private struct KoraHomeView: View {
     @Binding var selection: KoraTab
+    @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
-    @State private var showFileError = false
+    @FetchRequest(entity: Imported.entity(), sortDescriptors: [NSSortDescriptor(keyPath: \Imported.date, ascending: false)])
+    private var apps: FetchedResults<Imported>
+    @State private var signing: AnyApp?
+    @State private var sources = false
+    @State private var path: [URL] = []
+    @State private var files: [URL] = []
+    @State private var search = ""
+    @State private var newest = false
+    @State private var picking = false
+    @State private var linkPrompt = false
+    @State private var link = ""
+    @State private var editPrompt = false
+    @State private var rename: URL?
+    @State private var name = ""
+    @State private var removing: URL?
+    @State private var preview: URL?
+    @State private var moving: URL?
+    @State private var copying = false
+    @State private var busy = false
+    @State private var errorText = ""
+    @State private var choosing = false
+    @State private var chosen: Set<URL> = []
+    @State private var shareItems: [URL] = []
+    @State private var sharing = false
+    private let root = URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true)
+    private var current: URL { path.last ?? root }
+    private var visible: [URL] {
+        files.filter { search.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(search) }
+    }
+    private func package(_ url: URL) -> Bool { ["ipa","tipa"].contains(url.pathExtension.lowercased()) }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 13) {
-                        KoraMark()
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("KORA").font(.system(size: 28, weight: .black, design: .rounded))
-                            Text("Tệp và kho lưu trữ").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button { selection = .settings } label: {
-                            Image(systemName: "slider.horizontal.3").font(.title3.weight(.semibold)).padding(12)
-                        }.buttonStyle(.bordered).accessibilityLabel("Cài đặt")
+            VStack(spacing: 8) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Tìm tệp hoặc thư mục", text: $search).autocorrectionDisabled()
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
                     }
-                    fileAction("Tệp KORA", "Tài liệu", "folder", URL.documentsDirectory)
-                    fileAction("Kho lưu trữ", "IPA đã xuất", "archivebox", FileManager.default.archives)
-                    action("Quản lý IPA", "Nhập và ký", "shippingbox", .library)
-                    action("Chứng chỉ", "Quản lý chứng chỉ", "key.horizontal", .certificates)
-                    Link(destination: URL(string: "https://t.me/lethanhduyy")!) {
-                        Label("@lethanhduyy", systemImage: "paperplane").font(.footnote)
-                    }.padding(.top, 4)
                 }
-                .padding(20)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
+                .padding(10).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
+                .padding(.horizontal)
+                shortcuts
+                if busy { ProgressView("Đang xử lý tệp…").font(.footnote) }
+                if let source = moving {
+                    HStack {
+                        Button("Hủy") { moving = nil }
+                        Spacer()
+                        Text(source.lastPathComponent).lineLimit(1).font(.caption)
+                        Spacer()
+                        Button(copying ? "Dán" : "Chuyển đến đây") { paste(source) }
+                    }.padding(.horizontal)
+                }
+                fileList
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationBarHidden(true)
-            .alert("Không thể mở thư mục", isPresented: $showFileError) {
-                Button("Đóng", role: .cancel) { }
-            } message: {
-                Text("Mở ứng dụng Tệp và tìm thư mục KORA trong Trên iPhone của tôi.")
+            .navigationTitle(path.isEmpty ? "Tệp" : current.lastPathComponent)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { controls }
+            .onAppear { reload() }
+            .onChange(of: phase) { value in if value == .active { reload() } }
+            .quickLookPreview($preview)
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+                do { receive(try result.get()) } catch { errorText = error.localizedDescription }
+            }
+            .sheet(isPresented: $sources) { SourcesView().presentationDragIndicator(.visible) }
+            .sheet(isPresented: $sharing) { KoraFileShare(items: shareItems) }
+            .fullScreenCover(item: $signing) { app in SigningView(app: app.base) }
+            .alert("Tải từ link", isPresented: $linkPrompt) {
+                TextField("https://…", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Hủy", role: .cancel) {}
+                Button("Tải về") { download() }
+            }
+            .alert(rename == nil ? "Thư mục mới" : "Đổi tên", isPresented: $editPrompt) {
+                TextField("Tên", text: $name)
+                Button("Hủy", role: .cancel) {}
+                Button("Lưu") { saveName() }
+            }
+            .alert("Xóa mục này?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { item in
+                Button("Xóa", role: .destructive) {
+                    do { try FileManager.default.removeItem(at: item); reload() }
+                    catch { errorText = error.localizedDescription }
+                }
+                Button("Hủy", role: .cancel) {}
+            } message: { item in Text(item.lastPathComponent + (item.hasDirectoryPath ? " và toàn bộ nội dung bên trong" : "")) }
+            .alert("Không thể hoàn tất", isPresented: Binding(get: { !errorText.isEmpty }, set: { if !$0 { errorText = "" } })) {
+                Button("Đóng", role: .cancel) {}
+            } message: { Text(errorText) }
+        }
+    }
+
+    private var shortcuts: some View {
+        HStack(spacing: 10) {
+            Button { picking = true } label: {
+                Label("Nhập tệp", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 32)
+            }
+            Button { link = ""; linkPrompt = true } label: {
+                Label("Tải từ link", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity, minHeight: 32)
+            }
+        }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).tint(.blue)
+        .padding(.horizontal).disabled(busy)
+    }
+
+    @ToolbarContentBuilder private var controls: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if !path.isEmpty {
+                Button { path.removeLast(); reset() } label: { Label("Quay lại", systemImage: "chevron.left") }
+            } else {
+                Button(choosing ? "Xong" : "Chọn") { chosen.removeAll(); choosing.toggle() }
+            }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if choosing {
+                Button { shareItems = Array(chosen); sharing = true } label: { Label("Chia sẻ", systemImage: "square.and.arrow.up") }.disabled(chosen.isEmpty)
+            } else {
+                if !path.isEmpty { Button("Chọn") { choosing = true } }
+                Menu {
+                    Button("Theo tên") { newest = false; reload() }
+                    Button("Mới nhất") { newest = true; reload() }
+                } label: { Image(systemName: "line.3.horizontal.decrease") }
+                Menu {
+                    Button("Thư mục mới", systemImage: "folder.badge.plus") { rename = nil; name = ""; editPrompt = true }
+                    Button("Nguồn", systemImage: "globe") { sources = true }
+                    Button("Mở trong Tệp", systemImage: "folder") { external(current) }
+                    Button("Tài liệu KORA cũ", systemImage: "archivebox") { external(URL.documentsDirectory) }
+                } label: { Image(systemName: "plus.circle") }
             }
         }
     }
-    private func fileAction(_ title: String, _ subtitle: String, _ icon: String, _ url: URL) -> some View {
-        Button {
-            guard let destination = url.toSharedDocumentsURL() else {
-                showFileError = true
-                return
+
+    private var fileList: some View {
+        List {
+            if choosing && !path.isEmpty { Button("Xong") { choosing = false; chosen.removeAll() } }
+            if path.isEmpty && search.isEmpty && !choosing && moving == nil {
+                shortcut("IPA đã xuất", "archivebox.fill") { external(FileManager.default.archives) }
+                shortcut("Chứng chỉ", "checkmark.seal.fill") { selection = .certificates }
             }
-            openURL(destination) { accepted in
-                if !accepted { showFileError = true }
+            ForEach(visible, id: \.self) { url in
+                row(url)
             }
-        } label: {
-            HStack(spacing: 13) {
-                Image(systemName: icon)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(KoraTheme.amber)
-                    .frame(width: 34, height: 34)
-                    .background(KoraTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            if visible.isEmpty {
+                Text(search.isEmpty ? "Chưa có tệp. Chọn Nhập tệp hoặc Tải từ link." : "Không tìm thấy tệp.")
+                    .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+            }
+            if path.isEmpty && !choosing && moving == nil && !apps.isEmpty {
+                Section("Ứng dụng chưa ký") {
+                    ForEach(apps.filter { search.isEmpty || ($0.name ?? "").localizedCaseInsensitiveContains(search) }, id: \.objectID) { app in
+                        HStack {
+                            FRAppIconView(app: app, size: 40)
+                            Text(app.name ?? "Ứng dụng").lineLimit(1)
+                            Spacer()
+                            Button("Ký") { signing = AnyApp(base: app) }.buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        }
+                    }
                 }
-                Spacer()
-                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            .padding(9)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        }.listStyle(.plain).refreshable { reload() }.scrollDismissesKeyboard(.interactively)
+    }
+
+    private func shortcut(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.title2).foregroundStyle(.blue).frame(width: 40)
+                Text(title).font(.body.weight(.medium))
+                Spacer()
+                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).font(.caption)
+            }.frame(minHeight: 42).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
-    private func action(_ title: String, _ subtitle: String, _ icon: String, _ tab: KoraTab) -> some View {
-        Button { selection = tab } label: {
-            HStack(spacing: 13) {
-                Image(systemName: icon).font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(KoraTheme.amber)
-                    .frame(width: 34, height: 34)
-                    .background(KoraTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+
+    private func row(_ url: URL) -> some View {
+        let folder = url.hasDirectoryPath
+        let metadata = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = ByteCountFormatter.string(fromByteCount: Int64(metadata?.fileSize ?? 0), countStyle: .file)
+        let date = metadata?.contentModificationDate?.formatted(date: .numeric, time: .shortened) ?? ""
+        return HStack(spacing: 12) {
+            Button {
+                if choosing {
+                    if !chosen.insert(url).inserted { chosen.remove(url) }
+                } else if folder {
+                    path.append(url); reset()
+                } else { preview = url }
+            } label: {
+                HStack(spacing: 12) {
+                    if choosing { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.blue) }
+                    Image(systemName: folder ? "folder.fill" : (package(url) ? "app.fill" : "doc.fill"))
+                        .font(.system(size: 32)).foregroundStyle(folder ? Color.cyan : Color.blue).frame(width: 40)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(url.lastPathComponent).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        Text(folder ? date : size + " · " + date).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }.frame(minHeight: 46).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if !choosing {
+                if package(url) && !folder {
+                    Button("Nhập") { prepare(url) }.buttonStyle(.bordered).buttonBorderShape(.capsule).disabled(busy)
+                } else if folder {
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Menu { options(url) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                 }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
             }
-            .padding(9)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        }.buttonStyle(.plain)
+        }.contextMenu { if !choosing { options(url) } }
     }
+
+    @ViewBuilder private func options(_ url: URL) -> some View {
+        if package(url) && !url.hasDirectoryPath {
+            Button("Nhập để ký", systemImage: "signature") { prepare(url) }.disabled(busy)
+        }
+        Button("Đổi tên", systemImage: "pencil") { rename = url; name = url.lastPathComponent; editPrompt = true }
+        Button("Di chuyển", systemImage: "folder") { copying = false; moving = url }
+        Button("Sao chép", systemImage: "doc.on.doc") { copying = true; moving = url }
+        ShareLink(item: url) { Label("Chia sẻ", systemImage: "square.and.arrow.up") }
+        Button("Xóa", systemImage: "trash", role: .destructive) { removing = url }
+    }
+
+    private func reset() { search = ""; chosen.removeAll(); choosing = false; reload() }
+    private func external(_ url: URL) {
+        guard let destination = url.toSharedDocumentsURL() else { errorText = "Không mở được thư mục."; return }
+        openURL(destination) { ok in if !ok { errorText = "Hãy mở ứng dụng Tệp và chọn KORA." } }
+    }
+    private func reload() {
+        do {
+            let fm = FileManager.default
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            let list = try fm.contentsOfDirectory(at: current, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey], options: [.skipsHiddenFiles])
+            files = list.filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false }.sorted { lhs, rhs in
+                if lhs.hasDirectoryPath != rhs.hasDirectoryPath { return lhs.hasDirectoryPath }
+                if newest {
+                    let l = try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                    let r = try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                    if l != r { return (l ?? .distantPast) > (r ?? .distantPast) }
+                }
+                return lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent) == .orderedAscending
+            }
+            chosen.formIntersection(files)
+        } catch { files = []; errorText = error.localizedDescription }
+    }
+    private func saveName() {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.hasPrefix("."), !value.contains("/"), !value.contains(":") else { errorText = "Tên không hợp lệ."; return }
+        let dest = current.appendingPathComponent(value)
+        do {
+            if let old = rename { try FileManager.default.moveItem(at: old, to: dest) }
+            else { try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: false) }
+            reload()
+        } catch { errorText = error.localizedDescription }
+    }
+    private func paste(_ source: URL) {
+        guard !current.standardizedFileURL.pathComponents.starts(with: source.standardizedFileURL.pathComponents) else { errorText = "Hãy chọn thư mục khác."; return }
+        let dest = current.appendingPathComponent(source.lastPathComponent)
+        do {
+            if copying { try FileManager.default.copyItem(at: source, to: dest) }
+            else { try FileManager.default.moveItem(at: source, to: dest) }
+            moving = nil; reload()
+        } catch { errorText = error.localizedDescription }
+    }
+
+    private func receive(_ urls: [URL]) {
+        let target = current
+        busy = true
+        Task {
+            defer { busy = false; reload() }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    for url in urls {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw CocoaError(.fileReadUnsupportedScheme) }
+                        try FileManager.default.copyItem(at: url, to: target.appendingPathComponent(url.lastPathComponent))
+                    }
+                }.value
+            } catch { errorText = error.localizedDescription }
+        }
+    }
+    private func prepare(_ url: URL) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let copy = try await Task.detached(priority: .userInitiated) {
+                    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
+                    try FileManager.default.copyItem(at: url, to: temp)
+                    return temp
+                }.value
+                DownloadManager.shared.enqueueLocalImports([copy])
+                selection = .library
+            } catch { errorText = error.localizedDescription }
+        }
+    }
+    private func download() {
+        guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https", url.host != nil else { errorText = "Nhập đường dẫn HTTPS trực tiếp đến tệp."; return }
+        let target = current
+        busy = true
+        Task {
+            defer { busy = false; reload() }
+            do {
+                let (temp, response) = try await URLSession.shared.download(from: url)
+                defer { try? FileManager.default.removeItem(at: temp) }
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                      http.url?.scheme == "https", http.mimeType != "text/html" else {
+                    errorText = "Không tải được tệp. Hãy dùng link tải trực tiếp."; return
+                }
+                let filename = response.suggestedFilename ?? url.lastPathComponent
+                guard !filename.isEmpty, !filename.hasPrefix("."), !filename.contains("/") else { errorText = "Tên tệp không hợp lệ."; return }
+                try FileManager.default.moveItem(at: temp, to: target.appendingPathComponent(filename))
+            } catch { errorText = error.localizedDescription }
+        }
+    }
+}
+
+private struct KoraFileShare: UIViewControllerRepresentable {
+    let items: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

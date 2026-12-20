@@ -87,7 +87,7 @@ struct LibraryView: View {
                                 Label("Nhập tệp", systemImage: "folder.fill").frame(maxWidth: .infinity)
                             }.buttonStyle(.borderedProminent)
                             Button { _isDownloadingPresenting = true } label: {
-                                Label("Nhập URL", systemImage: "link").frame(maxWidth: .infinity)
+                                Label("Tải từ link", systemImage: "link").frame(maxWidth: .infinity)
                             }.buttonStyle(.bordered)
                         }
                     }
@@ -366,8 +366,8 @@ extension LibraryView {
 		
 		var displayName: String {
 			switch self {
-			case .all: return .localized("All")
-			case .signed: return .localized("Signed")
+			case .all: return "Tất cả"
+			case .signed: return "Đã ký"
 			case .imported: return "Chưa ký"
 			}
 		}

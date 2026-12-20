@@ -76,6 +76,10 @@ struct LibraryCellView: View {
                 Label(app.isSigned ? "Đã ký" : "Chưa ký", systemImage: app.isSigned ? "checkmark.seal" : "doc")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(app.isSigned ? Color.green : Color.secondary)
+                if let signed = app as? Signed, let date = signed.date {
+                    Text("Ký lúc " + date.formatted(date: .numeric, time: .shortened))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 			

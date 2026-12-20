@@ -95,9 +95,6 @@ private struct KoraHomeView: View {
     @Binding var selection: KoraTab
     @Environment(\.openURL) private var openURL
     @State private var showFileError = false
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Imported.date, ascending: false)]) private var imported: FetchedResults<Imported>
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \Signed.date, ascending: false)]) private var signed: FetchedResults<Signed>
-    @FetchRequest(sortDescriptors: [NSSortDescriptor(keyPath: \CertificatePair.date, ascending: false)]) private var certificates: FetchedResults<CertificatePair>
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -117,7 +114,9 @@ private struct KoraHomeView: View {
                     fileAction("Kho lưu trữ", "IPA đã xuất", "archivebox", FileManager.default.archives)
                     action("Quản lý IPA", "Nhập và ký", "shippingbox", .library)
                     action("Chứng chỉ", "Quản lý chứng chỉ", "key.horizontal", .certificates)
-                    Text("KORA • Dựa trên Feather (GPL-3.0)").font(.caption).foregroundStyle(.secondary)
+                    Link(destination: URL(string: "https://t.me/lethanhduyy")!) {
+                        Label("@lethanhduyy", systemImage: "paperplane").font(.footnote)
+                    }.padding(.top, 4)
                 }
                 .padding(20)
                 .frame(maxWidth: 720)
@@ -156,18 +155,6 @@ private struct KoraHomeView: View {
                 Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
             .padding(9)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        }.buttonStyle(.plain)
-    }
-    private func metric(_ title: String, _ count: Int, _ icon: String, _ tab: KoraTab) -> some View {
-        Button { selection = tab } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                Image(systemName: icon).foregroundStyle(KoraTheme.amber)
-                Text(count.formatted()).font(.title2.weight(.bold)).monospacedDigit()
-                Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.plain)
     }

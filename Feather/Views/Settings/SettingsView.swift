@@ -107,12 +107,7 @@ struct SettingsView: View {
 extension SettingsView {
     @ViewBuilder
     private func _designer() -> some View {
-        Section("Thông tin KORA") {
-            LabeledContent {
-                Text("MTP Tung").foregroundStyle(.secondary)
-            } label: {
-                Label("Nhà thiết kế", systemImage: "person.crop.circle")
-            }
+        Section("Liên hệ") {
             Link(destination: URL(string: "https://t.me/lethanhduyy")!) {
                 HStack {
                     Label("Telegram", systemImage: "paperplane.fill")
@@ -135,6 +130,9 @@ extension SettingsView {
 				}
 			}
             
+			Link(destination: URL(string: "https://github.com/lethanhduy1996/KORA")!) {
+				Label("Nguồn mở • Feather (GPL-3.0)", systemImage: "doc.text")
+			}
 			Button(.localized("Submit Feedback"), systemImage: "safari") {
 				UIApplication.open(URL(string: "\(_githubUrl)/issues/new/choose")!)
 			}

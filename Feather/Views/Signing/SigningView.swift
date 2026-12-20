@@ -70,6 +70,18 @@ struct SigningView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
+				if _isSigning {
+					Section {
+						TimelineView(.periodic(from: signingStarted, by: 0.5)) { context in
+							HStack {
+								ProgressView()
+								Text("Đang ký IPA")
+								Spacer()
+								Text(String(format: "%.1f giây", max(0, context.date.timeIntervalSince(signingStarted)))).monospacedDigit()
+							}
+						}
+					}
+				}
 				_cert()
 				_customizationOptions(for: app)
 				_customizationProperties(for: app)
@@ -296,6 +308,7 @@ extension SigningView {
 // MARK: - Extension: View (import)
 extension SigningView {
 	private func _start() {
+		guard !_isSigning, !showSigningSuccess else { return }
 		guard
 			_selectedCert() != nil || _temporaryOptions.signingOption != .default
 		else {
@@ -343,6 +356,7 @@ extension SigningView {
                     formatter.dateFormat = "HH:mm:ss • dd/MM/yyyy"
                     signingResult = "Hoàn tất: \(formatter.string(from: Date()))\nThời gian ký: \(String(format: "%.1f", elapsed)) giây"
                     _isSigning = false
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
                     showSigningSuccess = true
                 }
 			}

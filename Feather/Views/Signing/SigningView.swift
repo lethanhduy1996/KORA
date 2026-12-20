@@ -20,6 +20,9 @@ struct SigningView: View {
 	@State private var _isFilePickerPresenting = false
 	@State private var _isImagePickerPresenting = false
 	@State private var _isSigning = false
+	@State private var signingStarted = Date()
+	@State private var signingResult = ""
+	@State private var showSigningSuccess = false
 	@State private var _selectedPhoto: PhotosPickerItem? = nil
 	@State var appIcon: UIImage?
 	
@@ -136,6 +139,18 @@ struct SigningView: View {
 			.disabled(_isSigning)
 			.animation(.smooth, value: _isSigning)
 		}
+		.alert("Ký thành công", isPresented: $showSigningSuccess) {
+            Button("Hoàn tất") {
+                dismiss()
+                if _temporaryOptions.post_installAppAfterSigned {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        NotificationCenter.default.post(name: Notification.Name("Feather.installApp"), object: nil)
+                    }
+                }
+            }
+        } message: {
+            Text(signingResult)
+        }
 		.onAppear {
 			// ppq protection
 			if
@@ -294,6 +309,7 @@ extension SigningView {
 
 		let generator = UIImpactFeedbackGenerator(style: .light)
 		generator.impactOccurred()
+		signingStarted = Date()
 		_isSigning = true
 		
 		FR.signPackageFile(
@@ -320,12 +336,15 @@ extension SigningView {
 					Storage.shared.deleteApp(for: app)
 				}
 				
-				if _temporaryOptions.post_installAppAfterSigned {
-					DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-						NotificationCenter.default.post(name: Notification.Name("Feather.installApp"), object: nil)
-					}
-				}
-				dismiss()
+                DispatchQueue.main.async {
+                    let elapsed = max(0, Date().timeIntervalSince(signingStarted))
+                    let formatter = DateFormatter()
+                    formatter.locale = Locale(identifier: "vi_VN")
+                    formatter.dateFormat = "HH:mm:ss • dd/MM/yyyy"
+                    signingResult = "Hoàn tất: \(formatter.string(from: Date()))\nThời gian ký: \(String(format: "%.1f", elapsed)) giây"
+                    _isSigning = false
+                    showSigningSuccess = true
+                }
 			}
 		}
 	}

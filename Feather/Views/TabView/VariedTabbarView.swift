@@ -101,7 +101,7 @@ private struct KoraHomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 13) {
                         KoraMark()
                         VStack(alignment: .leading, spacing: 3) {
@@ -113,20 +113,10 @@ private struct KoraHomeView: View {
                             Image(systemName: "slider.horizontal.3").font(.title3.weight(.semibold)).padding(12)
                         }.buttonStyle(.bordered).accessibilityLabel("Cài đặt")
                     }
-                    KoraBanner(title: "Tệp của tôi", subtitle: "Mở thư mục KORA trong ứng dụng Tệp của iOS.", symbol: "folder.fill")
-                    HStack(spacing: 10) {
-                        metric("Đã nhập", imported.count, "tray.and.arrow.down", .library)
-                        metric("Đã ký", signed.count, "checkmark.seal.fill", .library)
-                        metric("Chứng chỉ", certificates.count, "key.fill", .certificates)
-                    }
-                    Text("Thư mục").font(.title3.weight(.bold))
-                    fileAction("Tệp KORA", "Mở thư mục tài liệu", "folder", URL.documentsDirectory)
-                    fileAction("Kho lưu trữ", "Các gói IPA đã xuất", "archivebox", FileManager.default.archives)
-                    Text("Thao tác nhanh").font(.title3.weight(.bold))
-                    action("Quản lý IPA", "Nhập, ký và cài đặt ứng dụng", "shippingbox", .library)
-                    action("Chứng chỉ", "Nhập P12 hoặc nhận từ web", "key.horizontal", .certificates)
-                    action("Kho ứng dụng", "Thêm và duyệt nguồn IPA", "globe", .sources)
-                    action("Tùy chỉnh", "Cấu hình ký và giao diện", "slider.horizontal.3", .settings)
+                    fileAction("Tệp KORA", "Tài liệu", "folder", URL.documentsDirectory)
+                    fileAction("Kho lưu trữ", "IPA đã xuất", "archivebox", FileManager.default.archives)
+                    action("Quản lý IPA", "Nhập và ký", "shippingbox", .library)
+                    action("Chứng chỉ", "Quản lý chứng chỉ", "key.horizontal", .certificates)
                     Text("KORA • Dựa trên Feather (GPL-3.0)").font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(20)
@@ -156,7 +146,7 @@ private struct KoraHomeView: View {
                 Image(systemName: icon)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(KoraTheme.amber)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 34, height: 34)
                     .background(KoraTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.headline)
@@ -165,7 +155,7 @@ private struct KoraHomeView: View {
                 Spacer()
                 Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            .padding(14)
+            .padding(9)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.plain)
     }
@@ -186,7 +176,7 @@ private struct KoraHomeView: View {
             HStack(spacing: 13) {
                 Image(systemName: icon).font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(KoraTheme.amber)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 34, height: 34)
                     .background(KoraTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.headline)
@@ -195,7 +185,7 @@ private struct KoraHomeView: View {
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)
             }
-            .padding(13)
+            .padding(9)
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.plain)
     }

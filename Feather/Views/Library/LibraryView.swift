@@ -76,20 +76,6 @@ struct LibraryView: View {
 			NBListAdaptable {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Kho ứng dụng").font(.title2.weight(.bold))
-                                Text("Quản lý IPA của bạn").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "square.grid.2x2.fill")
-                                .font(.title2.weight(.semibold))
-                                .foregroundStyle(KoraTheme.amber)
-                        }
-                        HStack(spacing: 12) {
-                            _summary("Chưa ký", count: _importedApps.count, symbol: "doc.zipper")
-                            _summary("Đã ký", count: _signedApps.count, symbol: "checkmark.seal")
-                        }
                         Picker("Trạng thái ứng dụng", selection: $_selectedScope) {
                             ForEach(Scope.allCases, id: \.self) { scope in
                                 Text(scope.displayName).tag(scope)
@@ -177,7 +163,7 @@ struct LibraryView: View {
                                 .multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 26)
+                        .padding(.vertical, 12)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                     }

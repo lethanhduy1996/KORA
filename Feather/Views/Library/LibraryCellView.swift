@@ -69,10 +69,11 @@ struct LibraryCellView: View {
                 Text(app.name ?? .localized("Unknown"))
                     .font(.headline)
                     .lineLimit(2)
-                Text(_desc)
+                Text(app.isSigned ? _desc : (app.identifier ?? "Chưa có mã ứng dụng"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                if !app.isSigned { Text(app.version ?? "—").font(.caption2).foregroundStyle(.secondary) }
                 if let signed = app as? Signed, let date = signed.date {
                     Text("Ký lúc " + date.formatted(date: .numeric, time: .shortened))
                         .font(.caption2).foregroundStyle(.secondary)
@@ -81,7 +82,8 @@ struct LibraryCellView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 			
 			if !isEditing {
-				_buttonActions(for: app)
+                if app.isSigned { _buttonActions(for: app) }
+                else { Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary) }
 			}
 		}
 		.padding(.vertical, isRegular ? 9 : 4)
@@ -95,10 +97,13 @@ struct LibraryCellView: View {
 		.contentShape(Rectangle())
 		.onTapGesture {
 			if isEditing {
-				_toggleSelection()
-			}
+                _toggleSelection()
+            } else if !app.isSigned {
+                selectedSigningAppPresenting = AnyApp(base: app)
+            }
 		}
-		.swipeActions {
+		.accessibilityHint(app.isSigned ? "" : "Chạm để mở màn hình ký")
+        .swipeActions {
 			if !isEditing {
 				_actions(for: app)
 			}

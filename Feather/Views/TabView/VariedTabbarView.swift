@@ -47,20 +47,20 @@ struct KoraBanner: View {
 }
 
 private enum KoraTab: Hashable, CaseIterable {
-    case home, library, certificates, settings
+    case projects, library, home, settings
     var title: String {
         switch self {
         case .home: return "Tệp"
         case .library: return "Ứng dụng"
-        case .certificates: return "Chứng chỉ"
+        case .projects: return "Dự án"
         case .settings: return "Cài đặt"
         }
     }
     var icon: String {
         switch self {
         case .home: return "folder"
-        case .library: return "square.grid.2x2"
-        case .certificates: return "checkmark.seal"
+        case .library: return "tray"
+        case .projects: return "shippingbox"
         case .settings: return "slider.horizontal.3"
         }
     }
@@ -69,20 +69,19 @@ private enum KoraTab: Hashable, CaseIterable {
 struct VariedTabbarView: View {
     @AppStorage("Kora.season") private var season = KoraSeason.winter
     @Environment(\.colorScheme) private var scheme
-    @State private var selection: KoraTab = .home
+    @State private var selection: KoraTab = .projects
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
     var body: some View {
         TabView(selection: $selection) {
+            LibraryView(projects: true, openFiles: { selection = .home })
+                .tabItem { Label(KoraTab.projects.title, systemImage: KoraTab.projects.icon) }
+                .tag(KoraTab.projects)
+            LibraryView(projects: false)
+                .tabItem { Label(KoraTab.library.title, systemImage: KoraTab.library.icon) }
+                .tag(KoraTab.library)
             KoraHomeView(selection: $selection)
                 .tabItem { Label(KoraTab.home.title, systemImage: KoraTab.home.icon) }
                 .tag(KoraTab.home)
-            LibraryView()
-                .tabItem { Label(KoraTab.library.title, systemImage: KoraTab.library.icon) }
-                .tag(KoraTab.library)
-
-            NBNavigationView("Chứng chỉ") { CertificatesView() }
-                .tabItem { Label(KoraTab.certificates.title, systemImage: KoraTab.certificates.icon) }
-                .tag(KoraTab.certificates)
             SettingsView()
                 .tabItem { Label(KoraTab.settings.title, systemImage: KoraTab.settings.icon) }
                 .tag(KoraTab.settings)
@@ -156,7 +155,6 @@ private struct KoraHomeView: View {
                 }
                 .padding(10).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
                 .padding(.horizontal)
-                shortcuts
                 if busy { ProgressView("Đang xử lý tệp…").font(.footnote) }
                 if let source = moving {
                     HStack {
@@ -202,7 +200,7 @@ private struct KoraHomeView: View {
                     intake = nil
                 }
             case .remote:
-                KoraLinkSheet(folder: current, autoImport: true) { saved, auto in
+                KoraLinkSheet(folder: current, autoImport: false) { saved, auto in
                     downloaded = auto ? saved : nil
                 }
             }
@@ -217,18 +215,6 @@ private struct KoraHomeView: View {
         reset()
         if !local.isEmpty { receive(local) }
         else if let remote { prepare(remote) }
-    }
-
-    private var shortcuts: some View {
-        HStack(spacing: 10) {
-            Button { intake = .local } label: {
-                Label("Nhập tệp", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
-            }.buttonStyle(KoraSeasonButton())
-            Button { intake = .remote } label: {
-                Label("Tải từ link", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
-            }.buttonStyle(KoraSeasonButton(second: true))
-        }.font(.subheadline.weight(.semibold))
-        .padding(.horizontal).disabled(busy)
     }
 
     @ToolbarContentBuilder private var controls: some ToolbarContent {
@@ -249,6 +235,9 @@ private struct KoraHomeView: View {
                     Button("Mới nhất") { newest = true; reload() }
                 } label: { Image(systemName: "line.3.horizontal.decrease") }
                 Menu {
+                    Button("Nhập tệp", systemImage: "folder") { intake = .local }.disabled(busy)
+                    Button("Tải từ link", systemImage: "arrow.down.to.line") { intake = .remote }.disabled(busy)
+                    Divider()
                     Button("Thư mục mới", systemImage: "folder.badge.plus") { rename = nil; name = ""; editPrompt = true }
                     Button("Nguồn", systemImage: "globe") { sources = true }
                     Button("Mở trong Tệp", systemImage: "folder") { external(current) }
@@ -263,13 +252,13 @@ private struct KoraHomeView: View {
             if choosing && !path.isEmpty { Button("Xong") { choosing = false; chosen.removeAll() } }
             if path.isEmpty && search.isEmpty && !choosing && moving == nil {
                 shortcut("IPA đã xuất", "archivebox.fill") { external(FileManager.default.archives) }
-                shortcut("Chứng chỉ", "checkmark.seal.fill") { selection = .certificates }
+
             }
             ForEach(visible, id: \.self) { url in
                 row(url)
             }
             if visible.isEmpty {
-                Text(search.isEmpty ? "Chưa có tệp. Chọn Nhập tệp hoặc Tải từ link." : "Không tìm thấy tệp.")
+                Text(search.isEmpty ? "Nhấn + để thêm tệp hoặc tạo thư mục." : "Không tìm thấy tệp.")
                     .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
             if path.isEmpty && !choosing && moving == nil && !apps.isEmpty {
@@ -393,7 +382,7 @@ private struct KoraHomeView: View {
         Task {
             defer { busy = false; reload() }
             do {
-                let saved = try await Task.detached(priority: .userInitiated) { () throws -> [URL] in
+                _ = try await Task.detached(priority: .userInitiated) { () throws -> [URL] in
                     let fm = FileManager.default
                     try fm.createDirectory(at: target, withIntermediateDirectories: true)
                     var output: [URL] = []
@@ -427,18 +416,14 @@ private struct KoraHomeView: View {
                     return output
                 }.value
                 reset()
-                let packages = saved.filter { package($0) }
-                if !packages.isEmpty {
-                    DownloadManager.shared.enqueueLocalImports(packages)
-                    selection = .library
-                }
+                search = ""
             } catch { errorText = error.localizedDescription }
         }
     }
 
     private func prepare(_ url: URL) {
         DownloadManager.shared.enqueueLocalImports([url])
-        selection = .library
+        selection = .projects
     }
 }
 

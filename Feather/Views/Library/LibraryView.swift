@@ -20,7 +20,7 @@ struct LibraryView: View {
 	@State private var _selectedSigningAppPresenting: AnyApp?
 	@State private var _selectedInstallAppPresenting: AnyApp?
 	@State private var _isDownloadingPresenting = false
-	@State private var _alertDownloadString: String = "" // for _isDownloadingPresenting
+
 	@State private var _updateCheckRotation = 0.0
 	@State private var _isUpdateCheckCompleteVisible = false
 	
@@ -97,7 +97,7 @@ struct LibraryView: View {
                 if let status = downloadManager.lastLocalImportStatus {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Trạng thái nhập IPA").font(.headline)
+                            Text("Trạng thái").font(.headline)
                             Text(status).font(.footnote).textSelection(.enabled)
                             ForEach(downloadManager.manualDownloads.filter { $0.onlyArchiving }) { download in
                                 DownloadItemView(download: download)
@@ -233,18 +233,17 @@ struct LibraryView: View {
 				SigningView(app: app.base)
 					.compatNavigationTransition(id: app.base.uuid ?? "", ns: _namespace)
 			}
-			.alert(.localized("Import from URL"), isPresented: $_isDownloadingPresenting) {
-				TextField(.localized("URL"), text: $_alertDownloadString)
-					.textInputAutocapitalization(.never)
-				Button(.localized("Cancel"), role: .cancel) {
-					_alertDownloadString = ""
-				}
-				Button(.localized("OK")) {
-					if let url = URL(string: _alertDownloadString) {
-						_ = downloadManager.startDownload(from: url, id: "FeatherManualDownload_\(UUID().uuidString)")
-					}
-				}
-			}
+            .sheet(isPresented: $_isDownloadingPresenting) {
+                KoraLinkSheet(folder: URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true), autoImport: true) { saved, auto in
+                    if auto {
+                        _selectedScope = .imported
+                        _searchText = ""
+                        downloadManager.enqueueLocalImports([saved])
+                    } else {
+                        downloadManager.lastLocalImportStatus = "Đã lưu trong Tệp: " + saved.lastPathComponent
+                    }
+                }
+            }
 			.onReceive(NotificationCenter.default.publisher(for: Notification.Name("Feather.installApp"))) { _ in
 				if let latest = _signedApps.first {
 					_selectedInstallAppPresenting = AnyApp(base: latest)

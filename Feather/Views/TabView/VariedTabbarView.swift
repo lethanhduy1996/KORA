@@ -119,7 +119,6 @@ private struct KoraHomeView: View {
     @State private var newest = false
     @State private var picking = false
     @State private var linkPrompt = false
-    @State private var link = ""
     @State private var editPrompt = false
     @State private var rename: URL?
     @State private var name = ""
@@ -177,10 +176,14 @@ private struct KoraHomeView: View {
             .sheet(isPresented: $sources) { SourcesView().presentationDragIndicator(.visible) }
             .sheet(isPresented: $sharing) { KoraFileShare(items: shareItems) }
             .fullScreenCover(item: $signing) { app in SigningView(app: app.base) }
-            .alert("Tải từ link", isPresented: $linkPrompt) {
-                TextField("https://…", text: $link).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Hủy", role: .cancel) {}
-                Button("Tải về") { download() }
+            .sheet(isPresented: $linkPrompt) {
+                KoraLinkSheet(folder: current, autoImport: false) { saved, auto in
+                    reset()
+                    if auto {
+                        DownloadManager.shared.enqueueLocalImports([saved])
+                        selection = .library
+                    }
+                }
             }
             .alert(rename == nil ? "Thư mục mới" : "Đổi tên", isPresented: $editPrompt) {
                 TextField("Tên", text: $name)
@@ -205,7 +208,7 @@ private struct KoraHomeView: View {
             Button { picking = true } label: {
                 Label("Nhập tệp", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 32)
             }.buttonStyle(KoraSeasonButton())
-            Button { link = ""; linkPrompt = true } label: {
+            Button { linkPrompt = true } label: {
                 Label("Tải từ link", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity, minHeight: 32)
             }.buttonStyle(KoraSeasonButton(second: true))
         }.font(.subheadline.weight(.semibold))
@@ -397,26 +400,6 @@ private struct KoraHomeView: View {
                 }.value
                 DownloadManager.shared.enqueueLocalImports([copy])
                 selection = .library
-            } catch { errorText = error.localizedDescription }
-        }
-    }
-    private func download() {
-        guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
-              url.scheme?.lowercased() == "https", url.host != nil else { errorText = "Nhập đường dẫn HTTPS trực tiếp đến tệp."; return }
-        let target = current
-        busy = true
-        Task {
-            defer { busy = false; reload() }
-            do {
-                let (temp, response) = try await URLSession.shared.download(from: url)
-                defer { try? FileManager.default.removeItem(at: temp) }
-                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                      http.url?.scheme == "https", http.mimeType != "text/html" else {
-                    errorText = "Không tải được tệp. Hãy dùng link tải trực tiếp."; return
-                }
-                let filename = response.suggestedFilename ?? url.lastPathComponent
-                guard !filename.isEmpty, !filename.hasPrefix("."), !filename.contains("/") else { errorText = "Tên tệp không hợp lệ."; return }
-                try FileManager.default.moveItem(at: temp, to: target.appendingPathComponent(filename))
             } catch { errorText = error.localizedDescription }
         }
     }
@@ -680,6 +663,205 @@ private struct KoraSnowfall: View {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private final class KoraTransferObserver: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    let report: @Sendable (Int64, Int64) -> Void
+    private var lastUpdate: TimeInterval = 0
+    init(report: @escaping @Sendable (Int64, Int64) -> Void) { self.report = report }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastUpdate > 0.25 {
+            lastUpdate = now
+            report(totalBytesWritten, totalBytesExpectedToWrite)
+        }
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url, url.scheme?.lowercased() == "https", url.user == nil, url.password == nil else { completionHandler(nil); return }
+        completionHandler(request)
+    }
+}
+
+private enum KoraLinkFile {
+    static func parse(_ text: String) -> URL? {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for mark in ["\u{200B}", "\u{FEFF}", "\u{2060}"] { s = s.replacingOccurrences(of: mark, with: "") }
+        if s.isEmpty { return nil }
+        if (!s.contains("://") || s.contains(where: { $0.isWhitespace }) || !s.lowercased().hasPrefix("http")), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            let found = detector.matches(in: s, range: NSRange(s.startIndex..., in: s))
+            if found.count > 1 { return nil }
+            if let hit = found.first, let range = Range(hit.range, in: s) {
+                let candidate = String(s[range])
+                if hit.range.location > 0 || !s.contains(" ") || candidate.lowercased().hasSuffix(".ipa") || candidate.lowercased().hasSuffix(".tipa") {
+                    s = candidate
+                }
+            }
+        }
+        if !s.contains("://") { s = "https://" + s }
+        s = s.replacingOccurrences(of: " ", with: "%20")
+        guard var parts = URLComponents(string: s),
+              let host = parts.host, !host.isEmpty, (host.contains(".") || host.contains(":") || host == "localhost"), parts.user == nil, parts.password == nil,
+              ["https", "http"].contains(parts.scheme?.lowercased() ?? "") else { return nil }
+        parts.scheme = "https"
+        parts.fragment = nil
+        return parts.url
+    }
+
+    static func save(_ temp: URL, response: HTTPURLResponse, source: URL, folder: URL) throws -> URL {
+        let handle = try FileHandle(forReadingFrom: temp)
+        defer { try? handle.close() }
+        let bytes = try handle.read(upToCount: 65536) ?? Data()
+        guard !bytes.isEmpty else { throw Failure("Tệp tải về trống. Hãy kiểm tra lại link.") }
+        let zip = bytes.starts(with: [80,75,3,4])
+        let prefix = String(decoding: bytes.prefix(512), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !zip && (response.mimeType == "text/html" || response.mimeType == "application/xhtml+xml" || prefix.hasPrefix("<!doctype html") || prefix.hasPrefix("<html")) {
+            throw Failure("Đây là trang web. Mở trang và lấy đường dẫn tải trực tiếp đến tệp.", page: true)
+        }
+        let candidates = [response.suggestedFilename, response.url?.lastPathComponent, source.lastPathComponent].compactMap { $0 }
+        var name = candidates.first { !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") && !$0.contains("\\") } ?? "KORA"
+        let package = candidates.contains { ["ipa","tipa"].contains(($0 as NSString).pathExtension.lowercased()) }
+        if package && !zip { throw Failure("Máy chủ không trả về IPA. Hãy kiểm tra link hoặc quyền tải.", page: true) }
+        let looksLikeApp = zip && bytes.range(of: Data("Payload/".utf8)) != nil && bytes.range(of: Data(".app/".utf8)) != nil
+        if package || looksLikeApp {
+            if !["ipa","tipa"].contains((name as NSString).pathExtension.lowercased()) {
+                name = (name as NSString).deletingPathExtension + ".ipa"
+            }
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let ext = (name as NSString).pathExtension
+        let stem = String((name as NSString).deletingPathExtension.prefix(55))
+        guard ext.utf8.count < 25, !stem.isEmpty else { throw Failure("Tên tệp do máy chủ gửi không hợp lệ.") }
+        for i in 0..<1000 {
+            let suffix = i == 0 ? "" : " (\(i))"
+            let url = folder.appendingPathComponent(stem + suffix + (ext.isEmpty ? "" : "." + ext))
+            if fm.fileExists(atPath: url.path) { continue }
+            try fm.moveItem(at: temp, to: url)
+            return url
+        }
+        throw Failure("Có quá nhiều tệp trùng tên.")
+    }
+    struct Failure: LocalizedError {
+        let message: String
+        let page: Bool
+        init(_ message: String, page: Bool = false) { self.message = message; self.page = page }
+        var errorDescription: String? { message }
+    }
+}
+
+struct KoraLinkSheet: View {
+    let folder: URL
+    let onSaved: (URL, Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var input = ""
+    @State private var importing: Bool
+    @State private var active: Task<Void, Never>?
+    @State private var received: Int64 = 0
+    @State private var expected: Int64 = -1
+    @State private var message = ""
+    @State private var page: URL?
+    @State private var token = UUID()
+
+    init(folder: URL, autoImport: Bool, onSaved: @escaping (URL, Bool) -> Void) {
+        self.folder = folder
+        self.onSaved = onSaved
+        _importing = State(initialValue: autoImport)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Dán link hoặc tin nhắn có link", text: $input, axis: .vertical)
+                        .lineLimit(1...4).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    HStack {
+                        PasteButton(payloadType: String.self) { values in input = values.first ?? "" }
+                        Spacer()
+                        Button("Xóa") { input = "" }.buttonStyle(.borderless).disabled(input.isEmpty)
+                    }
+                    Toggle("Tự nhập IPA sau khi tải", isOn: $importing)
+                } footer: { Text("Lưu tại \(folder.lastPathComponent) · Tải qua HTTPS") }
+                .disabled(active != nil)
+                if active != nil {
+                    Section {
+                        if expected > 0 {
+                            ProgressView(value: min(1.0, Double(received) / Double(expected)))
+                            Text("\(Int(min(100.0, 100 * Double(received) / Double(expected))))% · " + ByteCountFormatter.string(fromByteCount: received, countStyle: .file))
+                        } else {
+                            ProgressView("Đang tải · " + ByteCountFormatter.string(fromByteCount: received, countStyle: .file))
+                        }
+                        Button("Hủy tải", role: .cancel) { active?.cancel() }
+                    }
+                } else {
+                    if !message.isEmpty {
+                        Section {
+                            Text(message).font(.subheadline)
+                            if let page { Link("Mở trang web", destination: page) }
+                        }
+                    }
+                    Button { start() } label: {
+                        Label("Tải về", systemImage: "arrow.down.circle.fill").frame(maxWidth: .infinity)
+                    }.disabled(input.isEmpty)
+                }
+            }
+            .navigationTitle("Tải từ link").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { dismiss() }.disabled(active != nil)
+                }
+            }
+            .onChange(of: input) { _ in page = nil; message = "" }
+        }
+        .interactiveDismissDisabled(active != nil)
+        .onDisappear { active?.cancel() }
+    }
+
+    @MainActor private func start() {
+        guard active == nil else { return }
+        guard let source = KoraLinkFile.parse(input) else {
+            message = "Hãy dán một đường dẫn tải hợp lệ."; return
+        }
+        message = ""; page = nil; received = 0; expected = -1
+        let id = UUID()
+        token = id
+        active = Task { @MainActor in
+            defer { active = nil }
+            let observer = KoraTransferObserver { bytes, total in
+                Task { @MainActor in
+                    guard token == id else { return }
+                    received = bytes; expected = total
+                }
+            }
+            do {
+                var request = URLRequest(url: source)
+                request.timeoutInterval = 90
+                let (temp, response) = try await URLSession.shared.download(for: request, delegate: observer)
+                defer { try? FileManager.default.removeItem(at: temp) }
+                try Task.checkCancellation()
+                guard let http = response as? HTTPURLResponse, http.url?.scheme?.lowercased() == "https" else {
+                    throw KoraLinkFile.Failure("Không nhận được phản hồi HTTPS.")
+                }
+                switch http.statusCode {
+                case 200: break
+                case 401, 403: throw KoraLinkFile.Failure("Link cần quyền truy cập hoặc đã hết hạn. Hãy lấy link mới.", page: true)
+                case 404, 410: throw KoraLinkFile.Failure("Không tìm thấy tệp hoặc link đã hết hạn.")
+                case 429: throw KoraLinkFile.Failure("Máy chủ đang giới hạn lượt tải. Hãy thử lại sau.")
+                default: throw KoraLinkFile.Failure("Máy chủ trả về HTTP \(http.statusCode). Hãy kiểm tra link tải.")
+                }
+                let saved = try KoraLinkFile.save(temp, response: http, source: source, folder: folder)
+                onSaved(saved, importing && ["ipa","tipa"].contains(saved.pathExtension.lowercased()))
+                dismiss()
+            } catch let issue as KoraLinkFile.Failure {
+                message = issue.message
+                if issue.page { page = source }
+            } catch {
+                if Task.isCancelled { message = "Đã hủy tải." }
+                else if (error as? URLError)?.code == .timedOut { message = "Máy chủ phản hồi quá lâu. Hãy thử lại." }
+                else { message = "Tải không thành công. " + error.localizedDescription }
             }
         }
     }

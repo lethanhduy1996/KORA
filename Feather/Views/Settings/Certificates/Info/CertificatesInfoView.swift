@@ -8,6 +8,7 @@
 import SwiftUI
 import NimbleViews
 import Zsign
+import Security
 
 // MARK: - View
 struct CertificatesInfoView: View {
@@ -20,13 +21,8 @@ struct CertificatesInfoView: View {
 	var body: some View {
 		NBNavigationView(cert.nickname ?? "", displayMode: .inline) {
 			Form {
-				Section {} header: {
-					Image("Cert")
-						.resizable()
-						.scaledToFit()
-						.frame(width: 107, height: 107)
-						.frame(maxWidth: .infinity, alignment: .center)
-				}
+				KoraCertificateAudit(cert: cert, profile: data)
+					.id(data?.UUID)
 				
 				if let data {
 					_infoSection(data: data)
@@ -36,7 +32,7 @@ struct CertificatesInfoView: View {
 				
 				Section {
 					Button(.localized("Open in Files"), systemImage: "folder") {
-						UIApplication.open(Storage.shared.getUuidDirectory(for: cert)!.toSharedDocumentsURL()!)
+						if let url = Storage.shared.getUuidDirectory(for: cert)?.toSharedDocumentsURL() { UIApplication.open(url) }
 					}
 				}
 			}
@@ -63,8 +59,6 @@ extension CertificatesInfoView {
 		Section {
 			_info(.localized("Expires"), description: data.ExpirationDate.expirationInfo().formatted)
 				.foregroundStyle(data.ExpirationDate.expirationInfo().color)
-			
-			_info(.localized("Revoked"), description: cert.revoked ? "✓" : "✗")
 			
 			if let ppq = data.PPQCheck {
 				_info(.localized("PPQCheck"), description: ppq ? "✓" : "✗")
@@ -119,6 +113,128 @@ extension CertificatesInfoView {
 				Text(key)
 					.foregroundStyle(.secondary)
 					.copyableText(key)
+			}
+		}
+	}
+}
+
+
+private struct KoraAuditResult: Sendable {
+	let identity: String
+	let match: Bool?
+	let status: String
+	let confirmed: Bool
+
+	static func check(url: URL?, password: String, allowed: [Data]) -> Self {
+		func failure(_ message: String) -> Self {
+			Self(identity: message, match: nil, status: "Chưa kiểm tra được", confirmed: false)
+		}
+		guard let url, let bytes = try? Data(contentsOf: url) else { return failure("Không đọc được tệp P12") }
+		var items: CFArray?
+		let options = [kSecImportExportPassphrase as String: password] as CFDictionary
+		let code = SecPKCS12Import(bytes as CFData, options, &items)
+		guard code == errSecSuccess else {
+			return failure(code == errSecAuthFailed ? "Sai mật khẩu hoặc tệp bị lỗi" : "Không mở được P12 (\(code))")
+		}
+		guard let rows = items as? [[String: Any]], rows.count == 1,
+			  let item = rows.first, let raw = item[kSecImportItemIdentity as String],
+			  CFGetTypeID(raw as CFTypeRef) == SecIdentityGetTypeID() else {
+			return failure("Cần P12 có một danh tính ký")
+		}
+		let identity = raw as! SecIdentity
+		var certificate: SecCertificate?
+		guard SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let leaf = certificate else {
+			return failure("Thiếu chứng chỉ trong P12")
+		}
+		let match: Bool? = allowed.isEmpty ? nil : allowed.contains(SecCertificateCopyData(leaf) as Data)
+		let name = (SecCertificateCopySubjectSummary(leaf) as String?) ?? "Đã đọc"
+		func result(_ status: String, _ confirmed: Bool = false) -> Self {
+			Self(identity: name, match: match, status: status, confirmed: confirmed)
+		}
+		let chain = (item[kSecImportItemCertChain as String] as? [SecCertificate]) ?? [leaf]
+		let flags = CFOptionFlags(kSecRevocationOCSPMethod) | CFOptionFlags(kSecRevocationRequirePositiveResponse)
+		guard let revocation = SecPolicyCreateRevocation(flags) else { return result("Không tạo được chính sách OCSP") }
+		var reference: SecTrust?
+		let policies = [SecPolicyCreateBasicX509(), revocation] as CFArray
+		guard SecTrustCreateWithCertificates(chain as CFArray, policies, &reference) == errSecSuccess,
+			  let trust = reference, SecTrustSetNetworkFetchAllowed(trust, true) == errSecSuccess else {
+			return result("Không kiểm tra được chuỗi chứng chỉ")
+		}
+		var error: CFError?
+		if SecTrustEvaluateWithError(trust, &error) { return result("Đạt kiểm tra của iOS", true) }
+		guard let error else { return result("Chưa xác minh được") }
+		switch CFErrorGetCode(error) {
+		case CFIndex(errSecCertificateRevoked): return result("Chuỗi chứng chỉ đã bị thu hồi")
+		case CFIndex(errSecCertificateExpired): return result("Có chứng chỉ đã hết hạn")
+		case CFIndex(errSecCertificateNotValidYet): return result("Có chứng chỉ chưa có hiệu lực")
+		default: return result("Chưa xác minh được (\(CFErrorGetCode(error))). Kiểm tra mạng hoặc chuỗi chứng chỉ.")
+		}
+	}
+}
+
+private struct KoraCertificateAudit: View {
+	let cert: CertificatePair
+	let profile: Certificate?
+	@State private var report: KoraAuditResult?
+	@State private var checked = Date()
+	@State private var attempt = 0
+	@State private var udid = ""
+
+	var body: some View {
+		Section {
+			if let profile {
+				let seconds = profile.ExpirationDate.timeIntervalSince(checked)
+				let days = Int(seconds / 86400)
+				let pending = profile.CreationDate > checked
+				let remaining = days > 0 ? "Còn \(days) ngày" : "Còn dưới 1 ngày"
+				LabeledContent("Hồ sơ", value: pending ? "Chưa có hiệu lực" : seconds <= 0 ? "Đã hết hạn" : remaining)
+					.foregroundColor(pending || seconds <= 0 ? .red : days < 30 ? .orange : .primary)
+			} else {
+				Text("Không đọc được hồ sơ cấp phép").foregroundStyle(.orange)
+			}
+			if cert.revoked {
+				Label("KORA từng ghi nhận thu hồi", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+			}
+			if let report {
+				LabeledContent("P12", value: report.identity)
+				LabeledContent("Khớp hồ sơ", value: report.match.map { $0 ? "Có" : "Không" } ?? "Chưa rõ")
+					.foregroundColor(report.match == true ? .green : report.match == false ? .red : .orange)
+				LabeledContent("Tin cậy và OCSP", value: report.status)
+					.foregroundColor(report.confirmed && !cert.revoked ? .green : .orange)
+				Button { self.report = nil; attempt += 1 } label: {
+					Label("Kiểm tra lại", systemImage: "arrow.clockwise")
+				}
+			} else {
+				HStack { ProgressView(); Text("Đang kiểm tra chứng chỉ…") }
+			}
+		} header: {
+			Text("Kiểm tra chứng chỉ")
+		} footer: {
+			if report != nil {
+				Text("Kiểm tra lúc \(checked.formatted(date: .abbreviated, time: .standard)). iOS có thể dùng kết quả OCSP đã lưu. Kết quả không đảm bảo cài đặt thành công.")
+			}
+		}
+		.task(id: attempt) {
+			let url = Storage.shared.getFile(.certificate, from: cert)
+			let password = cert.password ?? ""
+			let allowed = profile?.DeveloperCertificates ?? []
+			let result = await Task.detached(priority: .userInitiated) {
+				KoraAuditResult.check(url: url, password: password, allowed: allowed)
+			}.value
+			guard !Task.isCancelled else { return }
+			checked = Date()
+			report = result
+		}
+		if let devices = profile?.ProvisionedDevices, !devices.isEmpty {
+			Section("Tra UDID · \(devices.count) thiết bị") {
+				TextField("Dán UDID để đối chiếu", text: $udid)
+					.autocorrectionDisabled().textInputAutocapitalization(.never)
+				let key = udid.trimmingCharacters(in: .whitespacesAndNewlines)
+				if !key.isEmpty {
+					let found = devices.contains { $0.caseInsensitiveCompare(key) == .orderedSame }
+					Text(found ? "Có trong hồ sơ" : "Không có trong hồ sơ")
+						.foregroundColor(found ? .green : .red)
+				}
 			}
 		}
 	}

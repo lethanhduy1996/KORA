@@ -65,6 +65,18 @@ struct CertificatesView: View {
 		}
 		.toolbar {
 			if _bindingSelectedCert == nil {
+				ToolbarItem(placement: .topBarLeading) {
+					Button("Kiểm tra") {
+						let index = _selectedCertBinding.wrappedValue
+						if _certificates.indices.contains(index) {
+							_isSelectedInfoPresenting = _certificates[index]
+						} else if let first = _certificates.first {
+							_selectedCertBinding.wrappedValue = 0
+							_isSelectedInfoPresenting = first
+						}
+					}
+					.disabled(_certificates.isEmpty)
+				}
 				NBToolbarButton(
 					systemImage: "cloud",
 					style: .icon,
@@ -199,8 +211,8 @@ extension CertificatesView {
 			_isRenamingPresenting = true
 		}
 		Divider()
-		Button(.localized("Check Revokage"), systemImage: "person.text.rectangle") {
-			Storage.shared.revokagedCertificate(for: cert)
+		Button("Kiểm tra chứng chỉ", systemImage: "checkmark.shield") {
+			_isSelectedInfoPresenting = cert
 		}
 	}
 }

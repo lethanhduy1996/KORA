@@ -18,12 +18,12 @@ struct CertificatesInfoEntitlementCellView: View {
 		if let dict = value as? [String: Any] {
 			_makeDisclosureGroup(items: dict.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 })
 		} else if let array = value as? [Any] {
-			_makeDisclosureGroup(items: array.enumerated().map { ("\($0)", $1) })
+			_makeDisclosureGroup(items: array.enumerated().map { ("Mục \($0 + 1)", $1) })
 		} else {
 			HStack {
 				Text(key)
 				Spacer()
-				Text(_formatted(value))
+				Text(_formatted(value)).textSelection(.enabled)
 					.foregroundStyle(.secondary)
 					.copyableText(_formatted(value))
 			}
@@ -42,7 +42,7 @@ struct CertificatesInfoEntitlementCellView: View {
 	
 	private func _formatted(_ value: Any) -> String {
 		switch value {
-		case let bool as Bool: return bool ? "✓" : "✗"
+		case let bool as Bool: return bool ? "true" : "false"
 		case let number as NSNumber: return number.stringValue
 		case let string as String: return string
 		default: return String(describing: value)

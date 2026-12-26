@@ -19,14 +19,14 @@ struct CertificatesInfoView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(cert.nickname ?? "", displayMode: .inline) {
+		NBNavigationView(cert.nickname ?? "Chứng chỉ", displayMode: .inline) {
 			Form {
 				KoraCertificateAudit(cert: cert, profile: data)
 					.id(data?.UUID)
 				
 				if let data {
-					_infoSection(data: data)
 					_entitlementsSection(data: data)
+					_infoSection(data: data)
 					_miscSection(data: data)
 				}
 				
@@ -61,21 +61,29 @@ extension CertificatesInfoView {
 				.foregroundStyle(data.ExpirationDate.expirationInfo().color)
 			
 			if let ppq = data.PPQCheck {
-				_info(.localized("PPQCheck"), description: ppq ? "✓" : "✗")
+				_info(.localized("PPQCheck"), description: ppq ? "Có" : "Không")
 			}
 		}
 	}
 	
 	@ViewBuilder
 	private func _entitlementsSection(data: Certificate) -> some View {
-		if let entitlements = data.Entitlements {
-			Section {
-				NavigationLink(.localized("View Entitlements")) {
-					CertificatesInfoEntitlementView(entitlements: entitlements)
-				}
-			}
-		}
-	}
+		Section {
+            if let entitlements = data.Entitlements {
+                NavigationLink {
+                    CertificatesInfoEntitlementView(entitlements: entitlements)
+                } label: {
+                    HStack {
+                        Label("Kiểm tra quyền", systemImage: "checklist")
+                        Spacer()
+                        Text("\(KoraProfileRights(values: entitlements).keys.count) mục").foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Text("Không tìm thấy mục quyền trong hồ sơ.").foregroundStyle(.secondary)
+            }
+        }
+    }
 	
 	@ViewBuilder
 	private func _miscSection(data: Certificate) -> some View {
@@ -83,7 +91,7 @@ extension CertificatesInfoView {
 			_disclosure(.localized("Platform"), keys: data.Platform)
 			
 			if let all = data.ProvisionsAllDevices {
-				_info(.localized("Provision All Devices"), description: all.description)
+				_info(.localized("Provision All Devices"), description: all ? "Có" : "Không")
 			}
 			
 			if let devices = data.ProvisionedDevices {

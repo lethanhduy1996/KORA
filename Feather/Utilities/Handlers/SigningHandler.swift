@@ -59,14 +59,15 @@ final class SigningHandler: NSObject {
 		guard
 			let infoDictionary = NSDictionary(
 				contentsOf: movedAppPath.appendingPathComponent("Info.plist")
-			)!.mutableCopy() as? NSMutableDictionary
+			)?.mutableCopy() as? NSMutableDictionary
 		else {
 			throw SigningFileHandlerError.infoPlistNotFound
 		}
 		
 		if
 			let identifier = _options.appIdentifier,
-			let oldIdentifier = infoDictionary["CFBundleIdentifier"] as? String
+			let oldIdentifier = infoDictionary["CFBundleIdentifier"] as? String,
+            oldIdentifier != identifier
 		{
 			try await _modifyPluginIdentifiers(old: oldIdentifier, new: identifier, for: movedAppPath)
 		}
@@ -123,12 +124,9 @@ final class SigningHandler: NSObject {
 			throw SigningFileHandlerError.missingCertifcate
 		}
 		
-		try await self.move()
-		try await self.addToDatabase()
-		
-		if let error = handler.hadError {
-			throw error
-		}
+		if let error = handler.hadError { throw error }
+        try await self.move()
+        try await self.addToDatabase()
 	}
 	
 	func move() async throws {

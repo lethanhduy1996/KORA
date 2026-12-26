@@ -734,14 +734,17 @@ private final class KoraStreamDownload: NSObject, URLSessionDataDelegate, @unche
     // Each request has its own serial delegate queue. Stream to disk even without Content-Length.
     func fetch(_ url: URL) async throws -> (URL, HTTPURLResponse) {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 7200
+        config.allowsCellularAccess = true
+        config.allowsExpensiveNetworkAccess = true
+        config.allowsConstrainedNetworkAccess = true
+        config.timeoutIntervalForRequest = 90
+        config.timeoutIntervalForResource = 86400
         config.waitsForConnectivity = false
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 30
+        request.timeoutInterval = 90
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         let task = session.dataTask(with: request)
         return try await withTaskCancellationHandler(operation: {
@@ -775,6 +778,11 @@ private final class KoraStreamDownload: NSObject, URLSessionDataDelegate, @unche
             case 404, 410: throw KoraLinkFile.Failure("Không tìm thấy tệp hoặc link đã hết hạn.")
             case 429: throw KoraLinkFile.Failure("Máy chủ giới hạn lượt tải. Hãy thử lại sau.")
             default: throw KoraLinkFile.Failure("Máy chủ trả về HTTP \(http.statusCode). Hãy kiểm tra link.", page: true)
+            }
+            if http.expectedContentLength > 0,
+               let free = try? FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
+               free < http.expectedContentLength {
+                throw KoraLinkFile.Failure("Không đủ dung lượng để tải tệp. Hãy giải phóng bộ nhớ.")
             }
             guard FileManager.default.createFile(atPath: temp.path, contents: nil) else {
                 throw KoraLinkFile.Failure("Không tạo được tệp. Hãy kiểm tra dung lượng trống.")
@@ -941,6 +949,13 @@ struct KoraLinkSheet: View {
                         } else {
                             ProgressView("Đang tải · " + ByteCountFormatter.string(fromByteCount: received, countStyle: .file))
                         }
+                        if received > 0 {
+                            TimelineView(.periodic(from: since, by: 1)) { tick in
+                                let rate = Double(received) / max(1, tick.date.timeIntervalSince(since))
+                                Text("Tốc độ trung bình · " + ByteCountFormatter.string(fromByteCount: Int64(rate), countStyle: .file) + "/giây")
+                                    .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
                         Button("Hủy tải", role: .cancel) { active?.cancel() }
                     }
                 } else {
@@ -985,7 +1000,7 @@ struct KoraLinkSheet: View {
                     guard token == id else { return }
                     if received > previous { previous = received; ticks = 0 }
                     else { ticks += 1 }
-                    if ticks >= 35 { stalled = true; active?.cancel(); return }
+                    if ticks >= (received > 0 ? 95 : 35) { stalled = true; active?.cancel(); return }
                 }
             }
             defer { watchdog.cancel(); active = nil; token = UUID() }

@@ -10,8 +10,7 @@ import Zip
 import SwiftUI
 
 final class AppFileHandler: NSObject, @unchecked Sendable {
-	private static let extractionQueue = DispatchQueue(label: "kora.import.extract", qos: .utility)
-    private static let maximumBytes: Int64 = 5 * 1024 * 1024 * 1024
+	private static let extractionQueue = DispatchQueue(label: "kora.import.extract", qos: .userInitiated)
     private var movedPayload = false
     private let _fileManager = FileManager.default
 	private let _uuid = UUID().uuidString
@@ -48,7 +47,7 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
             download?.importStage = "Đang đọc và sao chép tệp"
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            DispatchQueue.global(qos: .utility).async {
+            DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     try self._fileManager.createDirectoryIfNeeded(at: self._uniqueWorkDir)
                     try self._fileManager.removeFileIfNeeded(at: destination)
@@ -56,9 +55,17 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
                     var result: Result<Void, Error>?
                     let read: (URL) -> Void = { readable in
                         result = Result {
-                            let size = Int64(try readable.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+                            let info = try readable.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+                            guard info.isRegularFile == true, info.isSymbolicLink != true else { throw ImportedFileHandlerError.copyFailed }
+                            let size = Int64(info.fileSize ?? 0)
                             guard size > 0 else { throw ImportedFileHandlerError.emptyFile }
-                            guard size <= Self.maximumBytes else { throw ImportedFileHandlerError.tooLarge }
+                            // Local snapshots can share APFS blocks without a user-space read/write pass.
+                            if readable.standardizedFileURL.path.hasPrefix(URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL.path + "/") {
+                                try self._fileManager.copyItem(at: readable, to: destination)
+                                let copiedSize = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                                guard Int64(copiedSize ?? 0) == size else { throw ImportedFileHandlerError.copyFailed }
+                                return
+                            }
                             if let available = try? self._uniqueWorkDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
                                available < size {
                                 throw ImportedFileHandlerError.insufficientSpace
@@ -75,7 +82,7 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
                             while true {
                                 let count: Int = try autoreleasepool {
                                     guard let bytes = try input.read(upToCount: 1024 * 1024), !bytes.isEmpty else { return 0 }
-                                    guard copied + Int64(bytes.count) <= Self.maximumBytes else { throw ImportedFileHandlerError.tooLarge }
+                                    guard Int64(bytes.count) <= size - copied else { throw ImportedFileHandlerError.copyFailed }
                                     try output.write(contentsOf: bytes)
                                     return bytes.count
                                 }
@@ -137,6 +144,7 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
                             }
                         }
                     })
+                    try? self._fileManager.removeItem(at: self._uniqueWorkDir.appendingPathComponent("input.ipa"))
                     self.uniqueWorkDirPayload = self._uniqueWorkDir.appendingPathComponent("Payload")
                     continuation.resume()
                 } catch { continuation.resume(throwing: error) }
@@ -208,12 +216,11 @@ final class AppFileHandler: NSObject, @unchecked Sendable {
 }
 
 private enum ImportedFileHandlerError: LocalizedError {
-    case payloadNotFound, emptyFile, tooLarge, insufficientSpace, copyFailed
+    case payloadNotFound, emptyFile, insufficientSpace, copyFailed
     var errorDescription: String? {
         switch self {
         case .payloadNotFound: return "IPA không chứa ứng dụng hợp lệ trong Payload."
         case .emptyFile: return "Tệp trống hoặc chưa tải xong."
-        case .tooLarge: return "Tệp vượt giới hạn nhập 5 GiB."
         case .insufficientSpace: return "Không đủ dung lượng trống để sao chép IPA."
         case .copyFailed: return "Không thể sao chép đầy đủ tệp IPA."
         }

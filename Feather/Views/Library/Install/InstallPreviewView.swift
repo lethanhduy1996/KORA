@@ -152,7 +152,7 @@ struct InstallPreviewView: View {
 			return
 		}
 				
-		Task.detached {
+		Task.detached(priority: .userInitiated) {
 			do {
 				let handler = await ArchiveHandler(app: app, viewModel: viewModel)
 				try await handler.move()
@@ -232,7 +232,6 @@ struct InstallPreviewView: View {
 					? _normalizeInstallProgress(rawProgress)
 					: 0.0
 
-				Logger.misc.info("Install progress for \(bundleID): \(progress)")
 
 				await MainActor.run {
 					viewModel.installProgress = progress
@@ -246,7 +245,7 @@ struct InstallPreviewView: View {
 					break
 				}
 
-				try? await Task.sleep(nanoseconds: 1_000_000) // 1 ms
+				try? await Task.sleep(nanoseconds: 150_000_000) // 150 ms
 			}
 		}
 	}

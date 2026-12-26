@@ -54,6 +54,8 @@ class DownloadManager: NSObject, ObservableObject {
     @Published var lastLocalImportStatus: String?
     private var pendingLocalImports: [(url: URL, scoped: Bool, download: Download)] = []
     private var localImportActive = false
+    // Accessed only on the session's serial delegate queue.
+    private var progressTimes: [Int: TimeInterval] = [:]
 
     @MainActor
     func enqueueLocalImports(_ urls: [URL]) {
@@ -114,6 +116,11 @@ class DownloadManager: NSObject, ObservableObject {
 	override init() {
 		super.init()
 		let configuration = URLSessionConfiguration.default
+        configuration.allowsCellularAccess = true
+        configuration.allowsExpensiveNetworkAccess = true
+        configuration.allowsConstrainedNetworkAccess = true
+        configuration.timeoutIntervalForRequest = 90
+        configuration.timeoutIntervalForResource = 86400
 		_session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
 	}
 	
@@ -220,6 +227,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
 	
 	func handlePachageFile(url: URL, dl: Download) throws {
 		FR.handlePackageFile(url, download: dl) { err in
+            if url.deletingLastPathComponent().standardizedFileURL.path == FileManager.default.temporaryDirectory.appendingPathComponent("FeatherDownloads").standardizedFileURL.path {
+                try? FileManager.default.removeItem(at: url)
+            }
 			if let err {
                 self.importError = "\(dl.fileName): \(err.localizedDescription)"
 				let generator = UINotificationFeedbackGenerator()
@@ -251,20 +261,19 @@ extension DownloadManager: URLSessionDownloadDelegate {
 		do {
 			try FileManager.default.createDirectoryIfNeeded(at: customTempDir)
 			
-			// Use the server-suggested filename if available, otherwise fallback
-			let suggestedFileName = downloadTask.response?.suggestedFilename ?? download.fileName
-			let destinationURL = customTempDir.appendingPathComponent(suggestedFileName)
-			
-			try FileManager.default.removeFileIfNeeded(at: destinationURL)
-			try FileManager.default.moveItem(at: location, to: destinationURL)
-			
-			try handlePachageFile(url: destinationURL, dl: download)
+			let destinationURL = customTempDir.appendingPathComponent(UUID().uuidString + ".ipa")
+            try FileManager.default.moveItem(at: location, to: destinationURL)
+            try handlePachageFile(url: destinationURL, dl: download)
 		} catch {
 			print("Error handling downloaded file: \(error.localizedDescription)")
 		}
 	}
 	
 	func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let key = downloadTask.taskIdentifier
+        if let last = progressTimes[key], now - last < 0.2, totalBytesExpectedToWrite != totalBytesWritten { return }
+        progressTimes[key] = now
 		guard let download = getDownloadTask(by: downloadTask) else { return }
 		
 		DispatchQueue.main.async {
@@ -283,6 +292,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 	}
 	
 	func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        progressTimes.removeValue(forKey: task.taskIdentifier)
 		guard
 			let _ = error,
 			let downloadTask = task as? URLSessionDownloadTask,

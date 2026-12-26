@@ -45,7 +45,7 @@ final class ArchiveHandler: NSObject {
 	}
 	
 	func archive() async throws -> URL {
-		return try await Task.detached(priority: .background) { [self] in
+		return try await Task.detached(priority: .userInitiated) { [self] in
 			guard let payloadUrl = await self._payloadUrl else {
 				throw SigningFileHandlerError.appNotFound
 			}
@@ -53,30 +53,38 @@ final class ArchiveHandler: NSObject {
 			let zipUrl = self._uniqueWorkDir.appendingPathComponent("Archive.zip")
 			let ipaUrl = self._uniqueWorkDir.appendingPathComponent("Archive.ipa")
 			
-			try await Zip.zipFiles(
+			defer { try? FileManager.default.removeItem(at: payloadUrl) }
+            let level = ZipCompression(rawValue: ArchiveHandler.getCompressionLevel()) ?? .BestSpeed
+            var lastUpdate = -1.0
+            try await Zip.zipFiles(
 				paths: [payloadUrl],
 				zipFilePath: zipUrl,
 				password: nil,
-				compression: ZipCompression.allCases[ArchiveHandler.getCompressionLevel()],
+				compression: level,
 				progress: { progress in
+                    guard progress.isFinite else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    guard now - lastUpdate >= 0.15 else { return }
+                    lastUpdate = now
 					Task { @MainActor in
 						self.viewModel.packageProgress = progress
 					}
 				})
 			
 			try FileManager.default.moveItem(at: zipUrl, to: ipaUrl)
+            await MainActor.run { self.viewModel.packageProgress = 1 }
 			return ipaUrl
 		}.value
 	}
 	
 	func moveToArchive(_ package: URL, shouldOpen: Bool = false) async throws -> URL? {
-		let appendingString = "\(_app.name!)_\(_app.version!)_\(Int(Date().timeIntervalSince1970)).ipa"
-		let dest = _fileManager.archives.appendingPathComponent(appendingString)
-		
-		try? _fileManager.moveItem(
-			at: package,
-			to: dest
-		)
+		let name = (_app.name ?? "KORA").replacingOccurrences(of: "/", with: "-")
+        let version = (_app.version ?? "1").replacingOccurrences(of: "/", with: "-")
+        try _fileManager.createDirectoryIfNeeded(at: _fileManager.archives)
+        let fileName = "\(name)_\(version)_\(Int(Date().timeIntervalSince1970)).ipa"
+        let target = _fileManager.archives.appendingPathComponent(fileName)
+        let dest = _fileManager.fileExists(atPath: target.path) ? _fileManager.archives.appendingPathComponent("\(_uuid)_\(fileName)") : target
+        try _fileManager.moveItem(at: package, to: dest)
 		
 		if shouldOpen {
 			await MainActor.run {
@@ -88,6 +96,6 @@ final class ArchiveHandler: NSObject {
 	}
 	
 	static func getCompressionLevel() -> Int {
-		UserDefaults.standard.integer(forKey: "Feather.compressionLevel")
+		(UserDefaults.standard.object(forKey: "Feather.compressionLevel") as? Int) ?? ZipCompression.BestSpeed.rawValue
 	}
 }

@@ -19,7 +19,7 @@ enum FR {
 		sourceProvenance: SourceAppProvenance? = nil,
 		completion: @escaping (Error?) -> Void
 	) {
-		Task.detached {
+		Task.detached(priority: .userInitiated) {
 			let handler = AppFileHandler(
 				file: ipa,
 				download: download,
@@ -52,7 +52,7 @@ enum FR {
 		certificate: CertificatePair?,
 		completion: @escaping (Error?) -> Void
 	) {
-		Task.detached {
+		Task.detached(priority: .userInitiated) {
 			let handler = SigningHandler(app: app, options: options)
 			handler.appCertificate = certificate
 			handler.appIcon = icon

@@ -170,14 +170,14 @@ private struct KoraHomeView: View {
             .onAppear { reload() }
             .onChange(of: phase) { value in if value == .active { reload() } }
             .quickLookPreview($preview)
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .ipa, .tipa], allowsMultipleSelection: true) { result in
                 do { receive(try result.get()) } catch { errorText = error.localizedDescription }
             }
             .sheet(isPresented: $sources) { SourcesView().presentationDragIndicator(.visible) }
             .sheet(isPresented: $sharing) { KoraFileShare(items: shareItems) }
             .fullScreenCover(item: $signing) { app in SigningView(app: app.base) }
             .sheet(isPresented: $linkPrompt) {
-                KoraLinkSheet(folder: current, autoImport: false) { saved, auto in
+                KoraLinkSheet(folder: current, autoImport: true) { saved, auto in
                     reset()
                     if auto {
                         DownloadManager.shared.enqueueLocalImports([saved])
@@ -293,7 +293,7 @@ private struct KoraHomeView: View {
                     if !chosen.insert(url).inserted { chosen.remove(url) }
                 } else if folder {
                     path.append(url); reset()
-                } else { preview = url }
+                } else if package(url) && !busy { prepare(url) } else { preview = url }
             } label: {
                 HStack(spacing: 12) {
                     if choosing { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
@@ -377,31 +377,52 @@ private struct KoraHomeView: View {
         Task {
             defer { busy = false; reload() }
             do {
-                try await Task.detached(priority: .userInitiated) {
+                let saved = try await Task.detached(priority: .userInitiated) { () throws -> [URL] in
+                    let fm = FileManager.default
+                    try fm.createDirectory(at: target, withIntermediateDirectories: true)
+                    var output: [URL] = []
                     for url in urls {
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                        guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw CocoaError(.fileReadUnsupportedScheme) }
-                        try FileManager.default.copyItem(at: url, to: target.appendingPathComponent(url.lastPathComponent))
+                        var issue: NSError?
+                        var result: Result<URL, Error>?
+                        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &issue) { readable in
+                            result = Result {
+                                let info = try readable.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                                guard info.isRegularFile == true, info.isSymbolicLink != true else { throw CocoaError(.fileReadUnsupportedScheme) }
+                                var dest = target.appendingPathComponent(url.lastPathComponent)
+                                if readable.resolvingSymlinksInPath().standardizedFileURL == dest.resolvingSymlinksInPath().standardizedFileURL { return dest }
+                                let stem = url.deletingPathExtension().lastPathComponent
+                                let ext = url.pathExtension
+                                var index = 1
+                                while fm.fileExists(atPath: dest.path) {
+                                    let suffix = ext.isEmpty ? "" : "." + ext
+                                    dest = target.appendingPathComponent(stem + " (\(index))" + suffix)
+                                    index += 1
+                                }
+                                try fm.copyItem(at: readable, to: dest)
+                                return dest
+                            }
+                        }
+                        if let issue { throw issue }
+                        guard let result else { throw CocoaError(.fileReadUnknown) }
+                        output.append(try result.get())
                     }
+                    return output
                 }.value
+                reset()
+                let packages = saved.filter { package($0) }
+                if !packages.isEmpty {
+                    DownloadManager.shared.enqueueLocalImports(packages)
+                    selection = .library
+                }
             } catch { errorText = error.localizedDescription }
         }
     }
+
     private func prepare(_ url: URL) {
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                let copy = try await Task.detached(priority: .userInitiated) {
-                    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
-                    try FileManager.default.copyItem(at: url, to: temp)
-                    return temp
-                }.value
-                DownloadManager.shared.enqueueLocalImports([copy])
-                selection = .library
-            } catch { errorText = error.localizedDescription }
-        }
+        DownloadManager.shared.enqueueLocalImports([url])
+        selection = .library
     }
 }
 
@@ -668,21 +689,107 @@ private struct KoraSnowfall: View {
     }
 }
 
-private final class KoraTransferObserver: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    let report: @Sendable (Int64, Int64) -> Void
+private final class KoraStreamDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let report: @Sendable (Int64, Int64) -> Void
+    private var output: FileHandle?
+    private var response: HTTPURLResponse?
+    private var failure: Error?
+    private var written: Int64 = 0
     private var lastUpdate: TimeInterval = 0
+    private var continuation: CheckedContinuation<(URL, HTTPURLResponse), Error>?
+
     init(report: @escaping @Sendable (Int64, Int64) -> Void) { self.report = report }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        let now = ProcessInfo.processInfo.systemUptime
-        if now - lastUpdate > 0.25 {
-            lastUpdate = now
-            report(totalBytesWritten, totalBytesExpectedToWrite)
+
+    // Each request has its own serial delegate queue. Stream to disk even without Content-Length.
+    func fetch(_ url: URL) async throws -> (URL, HTTPURLResponse) {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 7200
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let task = session.dataTask(with: request)
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { pending in
+                self.continuation = pending
+                if Task.isCancelled {
+                    self.continuation = nil
+                    pending.resume(throwing: CancellationError())
+                } else {
+                    task.resume()
+                }
+            }
+        }, onCancel: { task.cancel() })
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url, url.scheme?.lowercased() == "https", url.user == nil, url.password == nil else {
+            completionHandler(nil); return
+        }
+        completionHandler(request)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        do {
+            guard let http = response as? HTTPURLResponse, http.url?.scheme?.lowercased() == "https" else {
+                throw KoraLinkFile.Failure("Không nhận được phản hồi HTTPS.")
+            }
+            switch http.statusCode {
+            case 200: break
+            case 401, 403: throw KoraLinkFile.Failure("Link cần quyền truy cập hoặc đã hết hạn. Hãy lấy link mới.", page: true)
+            case 404, 410: throw KoraLinkFile.Failure("Không tìm thấy tệp hoặc link đã hết hạn.")
+            case 429: throw KoraLinkFile.Failure("Máy chủ giới hạn lượt tải. Hãy thử lại sau.")
+            default: throw KoraLinkFile.Failure("Máy chủ trả về HTTP \(http.statusCode). Hãy kiểm tra link.", page: true)
+            }
+            guard FileManager.default.createFile(atPath: temp.path, contents: nil) else {
+                throw KoraLinkFile.Failure("Không tạo được tệp. Hãy kiểm tra dung lượng trống.")
+            }
+            output = try FileHandle(forWritingTo: temp)
+            self.response = http
+            report(0, http.expectedContentLength)
+            completionHandler(.allow)
+        } catch {
+            failure = error
+            completionHandler(.cancel)
         }
     }
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        guard let url = request.url, url.scheme?.lowercased() == "https", url.user == nil, url.password == nil else { completionHandler(nil); return }
-        completionHandler(request)
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard failure == nil, let output, let response else { return }
+        do {
+            try output.write(contentsOf: data)
+            written += Int64(data.count)
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastUpdate >= 0.2 || written == Int64(data.count) {
+                lastUpdate = now
+                report(written, response.expectedContentLength)
+            }
+        } catch {
+            failure = error
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let pending = continuation else { return }
+        continuation = nil
+        do {
+            try output?.close()
+            if let cause = failure ?? error { throw cause }
+            guard let response, written > 0 else { throw KoraLinkFile.Failure("Máy chủ không gửi dữ liệu.", page: true) }
+            if response.expectedContentLength > 0, response.value(forHTTPHeaderField: "Content-Encoding") == nil, response.expectedContentLength != written {
+                throw KoraLinkFile.Failure("Tệp chưa tải đủ dữ liệu. Hãy thử lại.")
+            }
+            pending.resume(returning: (temp, response))
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            pending.resume(throwing: error)
+        }
     }
 }
 
@@ -765,6 +872,9 @@ struct KoraLinkSheet: View {
     @State private var message = ""
     @State private var page: URL?
     @State private var token = UUID()
+    @State private var connected = false
+    @State private var since = Date()
+    @State private var stalled = false
 
     init(folder: URL, autoImport: Bool, onSaved: @escaping (URL, Bool) -> Void) {
         self.folder = folder
@@ -788,7 +898,14 @@ struct KoraLinkSheet: View {
                 .disabled(active != nil)
                 if active != nil {
                     Section {
-                        if expected > 0 {
+                        if received == 0 {
+                            HStack {
+                                ProgressView()
+                                Text(connected ? "Đang chờ dữ liệu" : "Đang kết nối máy chủ")
+                                Spacer()
+                                Text(since, style: .timer).monospacedDigit().fixedSize()
+                            }
+                        } else if expected > 0 {
                             ProgressView(value: min(1.0, Double(received) / Double(expected)))
                             Text("\(Int(min(100.0, 100 * Double(received) / Double(expected))))% · " + ByteCountFormatter.string(fromByteCount: received, countStyle: .file))
                         } else {
@@ -828,30 +945,30 @@ struct KoraLinkSheet: View {
         message = ""; page = nil; received = 0; expected = -1
         let id = UUID()
         token = id
+        since = Date(); connected = false; stalled = false
         active = Task { @MainActor in
-            defer { active = nil }
-            let observer = KoraTransferObserver { bytes, total in
+            let watchdog = Task { @MainActor in
+                var previous: Int64 = 0
+                var ticks = 0
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                    guard token == id else { return }
+                    if received > previous { previous = received; ticks = 0 }
+                    else { ticks += 1 }
+                    if ticks >= 35 { stalled = true; active?.cancel(); return }
+                }
+            }
+            defer { watchdog.cancel(); active = nil; token = UUID() }
+            let observer = KoraStreamDownload { bytes, total in
                 Task { @MainActor in
                     guard token == id else { return }
-                    received = bytes; expected = total
+                    connected = true; received = bytes; expected = total
                 }
             }
             do {
-                var request = URLRequest(url: source)
-                request.timeoutInterval = 90
-                let (temp, response) = try await URLSession.shared.download(for: request, delegate: observer)
+                let (temp, http) = try await observer.fetch(source)
                 defer { try? FileManager.default.removeItem(at: temp) }
                 try Task.checkCancellation()
-                guard let http = response as? HTTPURLResponse, http.url?.scheme?.lowercased() == "https" else {
-                    throw KoraLinkFile.Failure("Không nhận được phản hồi HTTPS.")
-                }
-                switch http.statusCode {
-                case 200: break
-                case 401, 403: throw KoraLinkFile.Failure("Link cần quyền truy cập hoặc đã hết hạn. Hãy lấy link mới.", page: true)
-                case 404, 410: throw KoraLinkFile.Failure("Không tìm thấy tệp hoặc link đã hết hạn.")
-                case 429: throw KoraLinkFile.Failure("Máy chủ đang giới hạn lượt tải. Hãy thử lại sau.")
-                default: throw KoraLinkFile.Failure("Máy chủ trả về HTTP \(http.statusCode). Hãy kiểm tra link tải.")
-                }
                 let saved = try KoraLinkFile.save(temp, response: http, source: source, folder: folder)
                 onSaved(saved, importing && ["ipa","tipa"].contains(saved.pathExtension.lowercased()))
                 dismiss()
@@ -859,9 +976,11 @@ struct KoraLinkSheet: View {
                 message = issue.message
                 if issue.page { page = source }
             } catch {
-                if Task.isCancelled { message = "Đã hủy tải." }
-                else if (error as? URLError)?.code == .timedOut { message = "Máy chủ phản hồi quá lâu. Hãy thử lại." }
-                else { message = "Tải không thành công. " + error.localizedDescription }
+                if stalled || (error as? URLError)?.code == .timedOut {
+                    message = received == 0 ? "Máy chủ không gửi dữ liệu. Thử lại hoặc mở link trong trình duyệt." : "Kết nối bị gián đoạn. Hãy thử lại."
+                    page = source
+                } else if Task.isCancelled { message = "Đã hủy tải." }
+                else { message = "Tải không thành công. " + error.localizedDescription; page = source }
             }
         }
     }

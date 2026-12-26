@@ -171,6 +171,20 @@ struct LibraryView: View {
 			}
 			.searchable(text: $_searchText, placement: .platform(), prompt: "Tìm tên ứng dụng")
 			.scrollDismissesKeyboard(.interactively)
+            .onAppear {
+                if downloadManager.manualDownloads.contains(where: { $0.onlyArchiving }) {
+                    _selectedScope = .imported
+                    _searchText = ""
+                    _editMode = .inactive
+                }
+            }
+            .onReceive(downloadManager.$downloads) { items in
+                if items.contains(where: { $0.onlyArchiving && downloadManager.isManualDownload($0.id) }) {
+                    _searchText = ""
+                    _selectedScope = .imported
+                    _editMode = .inactive
+                }
+            }
 			.onChange(of: _selectedScope) { _ in
 				_selectedAppUUIDs.removeAll()
 			}
@@ -392,7 +406,7 @@ private final class KoraDocumentPicker: NSObject, UIDocumentPickerDelegate {
             manager.lastLocalImportStatus = "Không thể mở trình chọn tệp: chưa có cửa sổ đang hoạt động."
             return
         }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.ipa, .tipa], asCopy: asCopy)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item, .ipa, .tipa], asCopy: asCopy)
         picker.allowsMultipleSelection = multiple
         picker.delegate = self
         activePicker = picker
@@ -402,11 +416,12 @@ private final class KoraDocumentPicker: NSObject, UIDocumentPickerDelegate {
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let manager = DownloadManager.shared
-        if urls.isEmpty {
-            manager.lastLocalImportStatus = "Trình chọn không trả về tệp nào."
+        let packages = urls.filter { ["ipa", "tipa"].contains($0.pathExtension.lowercased()) }
+        if packages.isEmpty {
+            manager.lastLocalImportStatus = "Vui lòng chọn tệp .ipa hoặc .tipa."
         } else {
-            manager.lastLocalImportStatus = "Đã nhận \(urls.count) tệp từ iOS. Đang xử lý."
-            manager.enqueueLocalImports(urls)
+            manager.lastLocalImportStatus = "Đã nhận \(packages.count) tệp từ iOS. Đang xử lý."
+            manager.enqueueLocalImports(packages)
         }
         activePicker = nil
     }

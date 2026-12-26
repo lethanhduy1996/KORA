@@ -85,10 +85,10 @@ struct LibraryView: View {
                         HStack(spacing: 12) {
                             Button { KoraDocumentPicker.shared.present(multiple: false, asCopy: true) } label: {
                                 Label("Nhập tệp", systemImage: "folder.fill").frame(maxWidth: .infinity)
-                            }.buttonStyle(.borderedProminent)
+                            }.buttonStyle(KoraSeasonButton())
                             Button { _isDownloadingPresenting = true } label: {
                                 Label("Tải từ link", systemImage: "link").frame(maxWidth: .infinity)
-                            }.buttonStyle(.bordered)
+                            }.buttonStyle(KoraSeasonButton(second: true))
                         }
                     }
                     .listRowBackground(Color.clear)

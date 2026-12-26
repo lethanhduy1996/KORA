@@ -67,6 +67,8 @@ private enum KoraTab: Hashable, CaseIterable {
 }
 
 struct VariedTabbarView: View {
+    @AppStorage("Kora.season") private var season = KoraSeason.winter
+    @Environment(\.colorScheme) private var scheme
     @State private var selection: KoraTab = .home
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
     var body: some View {
@@ -85,7 +87,7 @@ struct VariedTabbarView: View {
                 .tabItem { Label(KoraTab.settings.title, systemImage: KoraTab.settings.icon) }
                 .tag(KoraTab.settings)
         }
-        .tint(tintHex.uppercased() == "#E35C1A" ? Color.blue : Color(hex: tintHex))
+        .tint(season == .classic ? (tintHex.uppercased() == "#E35C1A" ? Color.blue : Color(hex: tintHex)) : season.accent(scheme == .dark))
     }
 }
 
@@ -189,11 +191,11 @@ private struct KoraHomeView: View {
         HStack(spacing: 10) {
             Button { picking = true } label: {
                 Label("Nhập tệp", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 32)
-            }
+            }.buttonStyle(KoraSeasonButton())
             Button { link = ""; linkPrompt = true } label: {
                 Label("Tải từ link", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity, minHeight: 32)
-            }
-        }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).tint(.blue)
+            }.buttonStyle(KoraSeasonButton(second: true))
+        }.font(.subheadline.weight(.semibold))
         .padding(.horizontal).disabled(busy)
     }
 
@@ -256,7 +258,7 @@ private struct KoraHomeView: View {
     private func shortcut(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.title2).foregroundStyle(.blue).frame(width: 40)
+                Image(systemName: icon).font(.title2).foregroundStyle(.tint).frame(width: 40)
                 Text(title).font(.body.weight(.medium))
                 Spacer()
                 Image(systemName: "arrow.up.right").foregroundStyle(.secondary).font(.caption)
@@ -278,9 +280,9 @@ private struct KoraHomeView: View {
                 } else { preview = url }
             } label: {
                 HStack(spacing: 12) {
-                    if choosing { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.blue) }
+                    if choosing { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
                     Image(systemName: folder ? "folder.fill" : (package(url) ? "app.fill" : "doc.fill"))
-                        .font(.system(size: 32)).foregroundStyle(folder ? Color.cyan : Color.blue).frame(width: 40)
+                        .font(.system(size: 32)).foregroundStyle(folder ? Color.cyan : Color.accentColor).frame(width: 40)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(url.lastPathComponent).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                         Text(folder ? date : size + " · " + date).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -413,4 +415,165 @@ private struct KoraFileShare: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+enum KoraSeason: String, CaseIterable {
+    case winter, aurora, stars, classic
+
+    var title: String {
+        switch self {
+        case .winter: return "Noel"
+        case .aurora: return "Cực quang"
+        case .stars: return "Đêm sao"
+        case .classic: return "Giao diện gốc"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .winter: return "snowflake"
+        case .aurora: return "mountain.2.fill"
+        case .stars: return "moon.stars.fill"
+        case .classic: return "paintpalette"
+        }
+    }
+    func accent(_ dark: Bool) -> Color {
+        switch self {
+        case .winter: return dark ? Color(red: 0.35, green: 0.87, blue: 0.69) : Color(red: 0.01, green: 0.45, blue: 0.34)
+        case .aurora: return dark ? .mint : Color(red: 0.02, green: 0.44, blue: 0.52)
+        case .stars: return dark ? Color(red: 0.74, green: 0.68, blue: 1) : .indigo
+        case .classic: return .blue
+        }
+    }
+    func colors(_ second: Bool) -> [Color] {
+        switch self {
+        case .winter:
+            return second ? [Color(red:0.45,green:0.04,blue:0.12), Color(red:0.72,green:0.09,blue:0.18)] :
+                [Color(red:0.01,green:0.18,blue:0.19), Color(red:0.01,green:0.42,blue:0.31)]
+        case .aurora: return [Color(red:0.03,green:0.12,blue:0.26), second ? .indigo : Color(red:0,green:0.34,blue:0.39)]
+        case .stars: return [Color(red:0.05,green:0.06,blue:0.21), Color(red:0.26,green:0.18,blue:0.5)]
+        case .classic: return [Color.gray, Color.gray]
+        }
+    }
+}
+
+struct KoraSky: View {
+    let season: KoraSeason
+    var second = false
+    @AppStorage("Kora.motion") private var motion = true
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.scenePhase) private var phase
+    @State private var visible = false
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: season.colors(second), startPoint: .topLeading, endPoint: .bottomTrailing)
+            TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !visible || !motion || reduce || phase != .active)) { tick in
+                Canvas { ctx, size in
+                    let time = motion && !reduce ? tick.date.timeIntervalSinceReferenceDate : 12.0
+                    paint(&ctx, size, time + (second ? 7 : 0))
+                }
+            }
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func paint(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
+        let w = Double(size.width), h = Double(size.height)
+        guard w > 1, h > 1 else { return }
+        if season == .aurora {
+            for i in 0..<3 {
+                let k = Double(i)
+                var wave = Path()
+                wave.move(to: CGPoint(x: 0, y: h))
+                for j in 0...40 {
+                    let x = Double(j) / 40
+                    let y = 0.76 + 0.14 * sin(t * 0.64 + x * 5 + k) + 0.06 * cos(x * 9 - t * 0.42)
+                    wave.addLine(to: CGPoint(x: x * w, y: h * y))
+                }
+                wave.addLine(to: CGPoint(x: w, y: h))
+                wave.closeSubpath()
+                let hue: Color = i == 0 ? .mint : (i == 1 ? .cyan : .purple)
+                ctx.fill(wave, with: .linearGradient(Gradient(colors: [hue.opacity(0.05), hue.opacity(0.65)]), startPoint: CGPoint(x: 0, y: h * 0.54), endPoint: CGPoint(x: 0, y: h)))
+            }
+        }
+        if season == .winter {
+            for i in 0..<3 {
+                let x = w - 6 - Double(i) * 9
+                let height = min(36.0, h * (i == 1 ? 0.55 : 0.34))
+                var pine = Path()
+                for j in 0..<3 {
+                    let y = h - height + Double(j) * height * 0.23
+                    let r = 4 + Double(j) * 2
+                    pine.move(to: CGPoint(x: x, y: y))
+                    pine.addLine(to: CGPoint(x: x-r, y: y + height * 0.54))
+                    pine.addLine(to: CGPoint(x: x+r, y: y + height * 0.54))
+                    pine.closeSubpath()
+                }
+                ctx.fill(pine, with: .color(.white.opacity(0.22)))
+            }
+        }
+        for i in 0..<Int(min(80, w / 6)) {
+            let n = Double(i)
+            let x = (n * 0.618).truncatingRemainder(dividingBy: 1) * w
+            let speed = season == .winter ? t * (8 + n.truncatingRemainder(dividingBy: 5)) : 0
+            let y = (n * 37.9 + speed).truncatingRemainder(dividingBy: h)
+            let radius = i.isMultiple(of: 5) ? 1.45 : 0.8
+            let dim = y > h * 0.25 && y < h * 0.75 ? 0.18 : 0.85
+            let alpha = dim * (0.72 + 0.28 * sin(t * 1.7 + n))
+            let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2 * radius, height: 2 * radius))
+            ctx.fill(dot, with: .color((i.isMultiple(of: 5) ? Color.yellow : Color.white).opacity(alpha)))
+        }
+        if season == .stars {
+            let x = (t * 0.22).truncatingRemainder(dividingBy: 1) * (w + 60)
+            var streak = Path()
+            streak.move(to: CGPoint(x: x-48, y: 1))
+            streak.addLine(to: CGPoint(x: x, y: 13))
+            ctx.stroke(streak, with: .linearGradient(Gradient(colors: [.clear, .white]), startPoint: CGPoint(x: x-48, y: 1), endPoint: CGPoint(x: x, y: 13)), lineWidth: 1.2)
+        }
+    }
+}
+
+struct KoraSeasonButton: ButtonStyle {
+    @AppStorage("Kora.season") private var season = KoraSeason.winter
+    var second = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 5)
+            .frame(minHeight: 46)
+            .foregroundStyle(season == .classic ? Color.blue : Color.white)
+            .background {
+                if season == .classic { Color.blue.opacity(0.10) }
+                else { KoraSky(season: season, second: second) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(configuration.isPressed ? 0.68 : 1)
+    }
+}
+
+struct KoraSeasonSettings: View {
+    @AppStorage("Kora.season") private var season = KoraSeason.winter
+    @AppStorage("Kora.motion") private var motion = true
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    var body: some View {
+        Section {
+            if season != .classic {
+                Label(season.title, systemImage: season.symbol)
+                    .font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 66)
+                    .background { KoraSky(season: season) }
+                    .listRowInsets(EdgeInsets())
+            }
+            Picker("Giao diện", selection: $season) {
+                ForEach(KoraSeason.allCases, id: \.rawValue) { item in
+                    Label(item.title, systemImage: item.symbol).tag(item)
+                }
+            }.pickerStyle(.menu)
+            if season != .classic {
+                Toggle("Hiệu ứng động", isOn: $motion).disabled(reduce)
+                if reduce { Text("iPhone đang bật Giảm chuyển động.").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
 }

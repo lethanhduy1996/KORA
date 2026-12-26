@@ -40,11 +40,7 @@ struct SettingsView: View {
 	var body: some View {
 		NBNavigationView(.localized("Settings")) {
 			Form {
-                Section {
-                    KoraBanner(title: "Trung tâm điều khiển", subtitle: "Giao diện, chứng chỉ và cấu hình ký.", symbol: "slider.horizontal.3")
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
+                KoraSeasonSettings()
                 
 
 				Section {

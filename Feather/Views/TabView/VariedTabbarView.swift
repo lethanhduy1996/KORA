@@ -87,6 +87,14 @@ struct VariedTabbarView: View {
                 .tabItem { Label(KoraTab.settings.title, systemImage: KoraTab.settings.icon) }
                 .tag(KoraTab.settings)
         }
+        .overlay {
+            if season == .winter {
+                KoraSnowfall()
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .tint(season == .classic ? (tintHex.uppercased() == "#E35C1A" ? Color.blue : Color(hex: tintHex)) : season.accent(scheme == .dark))
     }
 }
@@ -438,7 +446,7 @@ enum KoraSeason: String, CaseIterable {
     }
     func accent(_ dark: Bool) -> Color {
         switch self {
-        case .winter: return dark ? Color(red: 0.35, green: 0.87, blue: 0.69) : Color(red: 0.01, green: 0.45, blue: 0.34)
+        case .winter: return dark ? Color(red: 1, green: 0.29, blue: 0.38) : Color(red: 0.78, green: 0.08, blue: 0.21)
         case .aurora: return dark ? .mint : Color(red: 0.02, green: 0.44, blue: 0.52)
         case .stars: return dark ? Color(red: 0.74, green: 0.68, blue: 1) : .indigo
         case .classic: return .blue
@@ -498,27 +506,10 @@ struct KoraSky: View {
                 ctx.fill(wave, with: .linearGradient(Gradient(colors: [hue.opacity(0.05), hue.opacity(0.65)]), startPoint: CGPoint(x: 0, y: h * 0.54), endPoint: CGPoint(x: 0, y: h)))
             }
         }
-        if season == .winter {
-            for i in 0..<3 {
-                let x = w - 6 - Double(i) * 9
-                let height = min(36.0, h * (i == 1 ? 0.55 : 0.34))
-                var pine = Path()
-                for j in 0..<3 {
-                    let y = h - height + Double(j) * height * 0.23
-                    let r = 4 + Double(j) * 2
-                    pine.move(to: CGPoint(x: x, y: y))
-                    pine.addLine(to: CGPoint(x: x-r, y: y + height * 0.54))
-                    pine.addLine(to: CGPoint(x: x+r, y: y + height * 0.54))
-                    pine.closeSubpath()
-                }
-                ctx.fill(pine, with: .color(.white.opacity(0.22)))
-            }
-        }
         for i in 0..<Int(min(80, w / 6)) {
             let n = Double(i)
             let x = (n * 0.618).truncatingRemainder(dividingBy: 1) * w
-            let speed = season == .winter ? t * (8 + n.truncatingRemainder(dividingBy: 5)) : 0
-            let y = (n * 37.9 + speed).truncatingRemainder(dividingBy: h)
+            let y = (n * 37.9).truncatingRemainder(dividingBy: h)
             let radius = i.isMultiple(of: 5) ? 1.45 : 0.8
             let dim = y > h * 0.25 && y < h * 0.75 ? 0.18 : 0.85
             let alpha = dim * (0.72 + 0.28 * sin(t * 1.7 + n))
@@ -545,6 +536,7 @@ struct KoraSeasonButton: ButtonStyle {
             .foregroundStyle(season == .classic ? Color.blue : Color.white)
             .background {
                 if season == .classic { Color.blue.opacity(0.10) }
+                else if season == .winter { Color(red: 0.81, green: 0.10, blue: 0.23) }
                 else { KoraSky(season: season, second: second) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -562,7 +554,10 @@ struct KoraSeasonSettings: View {
                 Label(season.title, systemImage: season.symbol)
                     .font(.headline).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 66)
-                    .background { KoraSky(season: season) }
+                    .background {
+                        if season == .winter { Color(red: 0.13, green: 0.07, blue: 0.10) }
+                        else { KoraSky(season: season) }
+                    }
                     .listRowInsets(EdgeInsets())
             }
             Picker("Giao diện", selection: $season) {
@@ -573,6 +568,68 @@ struct KoraSeasonSettings: View {
             if season != .classic {
                 Toggle("Hiệu ứng động", isOn: $motion).disabled(reduce)
                 if reduce { Text("iPhone đang bật Giảm chuyển động.").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+
+// Keep one continuous, non-interactive layer above the tab container.
+private struct KoraSnowfall: View {
+    @AppStorage("Kora.motion") private var motion = true
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
+
+    private static let crystal: Path = {
+        var path = Path()
+        for arm in 0..<6 {
+            let angle = Double(arm) * Double.pi / 3
+            let dx = cos(angle), dy = sin(angle)
+            path.move(to: .zero)
+            path.addLine(to: CGPoint(x: dx, y: dy))
+            for side in [-0.24, 0.24] {
+                path.move(to: CGPoint(x: dx * 0.52, y: dy * 0.52))
+                path.addLine(to: CGPoint(x: dx * 0.77 - dy * side, y: dy * 0.77 + dx * side))
+            }
+        }
+        return path
+    }()
+
+    var body: some View {
+        if motion && !reduce && phase == .active {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
+                Canvas { context, size in
+                    let time = tick.date.timeIntervalSinceReferenceDate
+                    let w = Double(size.width), h = Double(size.height)
+                    guard w > 1 && h > 1 else { return }
+                    let dark = scheme == .dark
+                    let color = dark ? Color.white : Color(red: 0.19, green: 0.43, blue: 0.63)
+                    let count = min(80, Int(w * h / 8500))
+                    for i in 0..<count {
+                        let n = Double(i)
+                        let speed = 24.0 + (n * 17.73).truncatingRemainder(dividingBy: 36)
+                        let offset = (n * 0.6180339).truncatingRemainder(dividingBy: 1)
+                        let x = offset * w + 11 * sin(time * 0.62 + n * 2.4)
+                        let y = (time * speed + n * 139.6).truncatingRemainder(dividingBy: h + 24) - 12
+                        let depth = (n * 0.371).truncatingRemainder(dividingBy: 1)
+                        let alpha = (0.27 + depth * 0.39) * (dark ? 1.0 : 0.52)
+                        if i.isMultiple(of: 5) {
+                            var flake = context
+                            let radius = 4.0 + depth * 2.8
+                            flake.translateBy(x: x, y: y)
+                            flake.rotate(by: .radians(time * 0.32 + n))
+                            flake.scaleBy(x: radius, y: radius)
+                            flake.stroke(Self.crystal, with: .color(color.opacity(alpha)), lineWidth: 0.78 / radius)
+                        } else {
+                            let radius = 2.0 + depth * 2.8
+                            let center = CGPoint(x: x, y: y)
+                            let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                            let gradient = Gradient(colors: [color.opacity(alpha), color.opacity(alpha * 0.52), color.opacity(0)])
+                            context.fill(Path(ellipseIn: rect), with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: radius))
+                        }
+                    }
+                }
             }
         }
     }

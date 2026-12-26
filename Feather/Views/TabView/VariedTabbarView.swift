@@ -70,22 +70,24 @@ struct VariedTabbarView: View {
     @AppStorage("Kora.season") private var season = KoraSeason.winter
     @Environment(\.colorScheme) private var scheme
     @State private var selection: KoraTab = .projects
+    @State private var pickingProject = false
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
     var body: some View {
         TabView(selection: $selection) {
-            LibraryView(projects: true, openFiles: { selection = .home })
+            LibraryView(projects: true, openFiles: { pickingProject = true; selection = .home })
                 .tabItem { Label(KoraTab.projects.title, systemImage: KoraTab.projects.icon) }
                 .tag(KoraTab.projects)
             LibraryView(projects: false)
                 .tabItem { Label(KoraTab.library.title, systemImage: KoraTab.library.icon) }
                 .tag(KoraTab.library)
-            KoraHomeView(selection: $selection)
+            KoraHomeView(selection: $selection, pickingProject: $pickingProject)
                 .tabItem { Label(KoraTab.home.title, systemImage: KoraTab.home.icon) }
                 .tag(KoraTab.home)
             SettingsView()
                 .tabItem { Label(KoraTab.settings.title, systemImage: KoraTab.settings.icon) }
                 .tag(KoraTab.settings)
         }
+        .onChange(of: selection) { tab in if tab != .home { pickingProject = false } }
         .overlay {
             if season == .winter {
                 KoraSnowfall()
@@ -106,11 +108,9 @@ struct VariedTabbarView: View {
 
 private struct KoraHomeView: View {
     @Binding var selection: KoraTab
+    @Binding var pickingProject: Bool
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
-    @FetchRequest(entity: Imported.entity(), sortDescriptors: [NSSortDescriptor(keyPath: \Imported.date, ascending: false)])
-    private var apps: FetchedResults<Imported>
-    @State private var signing: AnyApp?
     @State private var sources = false
     @State private var path: [URL] = []
     @State private var files: [URL] = []
@@ -136,10 +136,30 @@ private struct KoraHomeView: View {
     @State private var chosen: Set<URL> = []
     @State private var shareItems: [URL] = []
     @State private var sharing = false
-    private let root = URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true)
+    private let root = URL.documentsDirectory
+    private func managed(_ url: URL) -> Bool {
+        ["signed", "unsigned", "kora files"].contains(url.lastPathComponent.lowercased())
+    }
+    private var readOnly: Bool {
+        guard let first = path.first else { return false }
+        return ["signed", "unsigned"].contains(first.lastPathComponent.lowercased())
+    }
+    private func titleForFile(_ url: URL) -> String {
+        guard path.isEmpty && url.hasDirectoryPath else { return url.lastPathComponent }
+        switch url.lastPathComponent {
+        case "Unsigned": return "Dự án"
+        case "Signed": return "Đã ký"
+        case "KORA Files": return "Tệp KORA"
+        default: return url.lastPathComponent
+        }
+    }
     private var current: URL { path.last ?? root }
     private var visible: [URL] {
-        files.filter { search.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(search) }
+        files.filter { item in
+            if !item.hasDirectoryPath && package(item) != pickingProject { return false }
+            if path.isEmpty && pickingProject && ["signed","unsigned"].contains(item.lastPathComponent.lowercased()) { return false }
+            return search.isEmpty || titleForFile(item).localizedCaseInsensitiveContains(search)
+        }
     }
     private func package(_ url: URL) -> Bool { ["ipa","tipa"].contains(url.pathExtension.lowercased()) }
 
@@ -156,7 +176,7 @@ private struct KoraHomeView: View {
                 .padding(10).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
                 .padding(.horizontal)
                 if busy { ProgressView("Đang xử lý tệp…").font(.footnote) }
-                if let source = moving {
+                if let source = moving, !readOnly {
                     HStack {
                         Button("Hủy") { moving = nil }
                         Spacer()
@@ -167,15 +187,16 @@ private struct KoraHomeView: View {
                 }
                 fileList
             }
-            .navigationTitle(path.isEmpty ? "Tệp" : current.lastPathComponent)
+            .navigationTitle(path.isEmpty ? (pickingProject ? "Chọn IPA" : "Tệp") : current.lastPathComponent)
+            .onChange(of: pickingProject) { _ in path = []; moving = nil; reset() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { controls }
-            .onAppear { reload() }
+            .onAppear { if pickingProject { path = []; moving = nil; reset() } else { reload() } }
             .onChange(of: phase) { value in if value == .active { reload() } }
             .quickLookPreview($preview)
             .sheet(isPresented: $sources) { SourcesView().presentationDragIndicator(.visible) }
             .sheet(isPresented: $sharing) { KoraFileShare(items: shareItems) }
-            .fullScreenCover(item: $signing) { app in SigningView(app: app.base) }
+
             .alert(rename == nil ? "Thư mục mới" : "Đổi tên", isPresented: $editPrompt) {
                 TextField("Tên", text: $name)
                 Button("Hủy", role: .cancel) {}
@@ -200,7 +221,7 @@ private struct KoraHomeView: View {
                     intake = nil
                 }
             case .remote:
-                KoraLinkSheet(folder: current, autoImport: false) { saved, auto in
+                KoraLinkSheet(folder: current, autoImport: true) { saved, auto in
                     downloaded = auto ? saved : nil
                 }
             }
@@ -219,14 +240,18 @@ private struct KoraHomeView: View {
 
     @ToolbarContentBuilder private var controls: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            if !path.isEmpty {
+            if pickingProject && path.isEmpty {
+                Button("Hủy") { selection = .projects }
+            } else if !path.isEmpty {
                 Button { path.removeLast(); reset() } label: { Label("Quay lại", systemImage: "chevron.left") }
             } else {
                 Button(choosing ? "Xong" : "Chọn") { chosen.removeAll(); choosing.toggle() }
             }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if choosing {
+            if readOnly || pickingProject {
+                EmptyView()
+            } else if choosing {
                 Button { shareItems = Array(chosen); sharing = true } label: { Label("Chia sẻ", systemImage: "square.and.arrow.up") }.disabled(chosen.isEmpty)
             } else {
                 if !path.isEmpty { Button("Chọn") { choosing = true } }
@@ -241,7 +266,7 @@ private struct KoraHomeView: View {
                     Button("Thư mục mới", systemImage: "folder.badge.plus") { rename = nil; name = ""; editPrompt = true }
                     Button("Nguồn", systemImage: "globe") { sources = true }
                     Button("Mở trong Tệp", systemImage: "folder") { external(current) }
-                    Button("Tài liệu KORA cũ", systemImage: "archivebox") { external(URL.documentsDirectory) }
+
                 } label: { Image(systemName: "plus.circle") }
             }
         }
@@ -250,41 +275,14 @@ private struct KoraHomeView: View {
     private var fileList: some View {
         List {
             if choosing && !path.isEmpty { Button("Xong") { choosing = false; chosen.removeAll() } }
-            if path.isEmpty && search.isEmpty && !choosing && moving == nil {
-                shortcut("IPA đã xuất", "archivebox.fill") { external(FileManager.default.archives) }
-
-            }
             ForEach(visible, id: \.self) { url in
                 row(url)
             }
             if visible.isEmpty {
-                Text(search.isEmpty ? "Nhấn + để thêm tệp hoặc tạo thư mục." : "Không tìm thấy tệp.")
+                Text(search.isEmpty ? (pickingProject ? "Không có IPA trong thư mục này." : readOnly ? "Thư mục trống." : "Nhấn + để thêm tệp hoặc tạo thư mục.") : "Không tìm thấy tệp.")
                     .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
-            if path.isEmpty && !choosing && moving == nil && !apps.isEmpty {
-                Section("Ứng dụng chưa ký") {
-                    ForEach(apps.filter { search.isEmpty || ($0.name ?? "").localizedCaseInsensitiveContains(search) }, id: \.objectID) { app in
-                        HStack {
-                            FRAppIconView(app: app, size: 40)
-                            Text(app.name ?? "Ứng dụng").lineLimit(1)
-                            Spacer()
-                            Button("Ký") { signing = AnyApp(base: app) }.buttonStyle(.bordered).buttonBorderShape(.capsule)
-                        }
-                    }
-                }
-            }
         }.listStyle(.plain).refreshable { reload() }.scrollDismissesKeyboard(.interactively)
-    }
-
-    private func shortcut(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).font(.title2).foregroundStyle(.tint).frame(width: 40)
-                Text(title).font(.body.weight(.medium))
-                Spacer()
-                Image(systemName: "arrow.up.right").foregroundStyle(.secondary).font(.caption)
-            }.frame(minHeight: 42).contentShape(Rectangle())
-        }.buttonStyle(.plain)
     }
 
     private func row(_ url: URL) -> some View {
@@ -295,17 +293,18 @@ private struct KoraHomeView: View {
         return HStack(spacing: 12) {
             Button {
                 if choosing {
+                    if path.isEmpty && managed(url) { return }
                     if !chosen.insert(url).inserted { chosen.remove(url) }
                 } else if folder {
                     path.append(url); reset()
                 } else if package(url) && !busy { prepare(url) } else { preview = url }
             } label: {
                 HStack(spacing: 12) {
-                    if choosing { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
+                    if choosing && !(path.isEmpty && managed(url)) { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
                     Image(systemName: folder ? "folder.fill" : (package(url) ? "app.fill" : "doc.fill"))
                         .font(.system(size: 32)).foregroundStyle(folder ? Color.cyan : Color.accentColor).frame(width: 40)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(url.lastPathComponent).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        Text(titleForFile(url)).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                         Text(folder ? date : size + " · " + date).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -317,10 +316,10 @@ private struct KoraHomeView: View {
                 } else if folder {
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Menu { options(url) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
+                    if !readOnly { Menu { options(url) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) } }
                 }
             }
-        }.contextMenu { if !choosing { options(url) } }
+        }.contextMenu { if !choosing && !readOnly && !pickingProject && !(path.isEmpty && managed(url)) { options(url) } }
     }
 
     @ViewBuilder private func options(_ url: URL) -> some View {
@@ -342,9 +341,12 @@ private struct KoraHomeView: View {
     private func reload() {
         do {
             let fm = FileManager.default
-            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            try fm.createDirectory(at: root.appendingPathComponent("KORA Files", isDirectory: true), withIntermediateDirectories: true)
             let list = try fm.contentsOfDirectory(at: current, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey], options: [.skipsHiddenFiles])
-            files = list.filter { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false }.sorted { lhs, rhs in
+            files = list.filter { item in
+                if path.isEmpty && ["archives", "certificates", "inbox"].contains(item.lastPathComponent.lowercased()) { return false }
+                return (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
+            }.sorted { lhs, rhs in
                 if lhs.hasDirectoryPath != rhs.hasDirectoryPath { return lhs.hasDirectoryPath }
                 if newest {
                     let l = try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -382,7 +384,7 @@ private struct KoraHomeView: View {
         Task {
             defer { busy = false; reload() }
             do {
-                _ = try await Task.detached(priority: .userInitiated) { () throws -> [URL] in
+                let saved = try await Task.detached(priority: .userInitiated) { () throws -> [URL] in
                     let fm = FileManager.default
                     try fm.createDirectory(at: target, withIntermediateDirectories: true)
                     var output: [URL] = []
@@ -416,7 +418,11 @@ private struct KoraHomeView: View {
                     return output
                 }.value
                 reset()
-                search = ""
+                let packages = saved.filter { package($0) }
+                if !packages.isEmpty {
+                    DownloadManager.shared.enqueueLocalImports(packages)
+                    selection = .projects
+                }
             } catch { errorText = error.localizedDescription }
         }
     }

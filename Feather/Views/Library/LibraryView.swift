@@ -91,13 +91,14 @@ struct LibraryView: View {
                 if projects, let status = downloadManager.lastLocalImportStatus {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Trạng thái").font(.headline)
                             Text(status).font(.footnote).textSelection(.enabled)
                             ForEach(downloadManager.manualDownloads.filter { $0.onlyArchiving }) { download in
                                 DownloadItemView(download: download)
                             }
                         }
-                        Button("Xóa thông báo") { downloadManager.lastLocalImportStatus = nil }
+                        if downloadManager.manualDownloads.filter({ $0.onlyArchiving }).isEmpty {
+                            Button("Đóng") { downloadManager.lastLocalImportStatus = nil }
+                        }
                     }
                 }
 				if !projects, !_filteredSignedApps.isEmpty {
@@ -257,7 +258,7 @@ struct LibraryView: View {
                         _searchText = ""
                         downloadManager.enqueueLocalImports([saved])
                     } else {
-                        downloadManager.lastLocalImportStatus = "Đã lưu trong Tệp: " + saved.lastPathComponent
+                        downloadManager.lastLocalImportStatus = nil
                     }
                 }
             }
@@ -405,7 +406,7 @@ private final class KoraDocumentPicker: NSObject, UIDocumentPickerDelegate {
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        DownloadManager.shared.lastLocalImportStatus = "Đã hủy chọn tệp."
+        DownloadManager.shared.lastLocalImportStatus = nil
         activePicker = nil
     }
 }

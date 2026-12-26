@@ -79,7 +79,7 @@ class DownloadManager: NSObject, ObservableObject {
                     self.lastLocalImportStatus = "Lỗi nhập \(job.download.fileName): \(error.localizedDescription)"
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
                 } else {
-                    self.lastLocalImportStatus = "Đã nhập thành công: \(job.download.fileName)"
+                    self.lastLocalImportStatus = nil
                 }
                 if let index = self.getDownloadIndex(by: job.download.id) {
                     self.downloads.remove(at: index)

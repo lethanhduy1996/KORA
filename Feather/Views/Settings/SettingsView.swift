@@ -34,8 +34,6 @@ struct SettingsView: View {
 	}
 
     
-	private let _githubUrl = "https://github.com/lethanhduy1996/KORA"
-    
 	// MARK: Body
 	var body: some View {
 		NBNavigationView(.localized("Settings")) {
@@ -85,7 +83,6 @@ struct SettingsView: View {
                 
 				_directories()
 				_designer()
-				_feedback()
                 
 				Section {
 					NavigationLink(destination: ResetView()) {
@@ -115,31 +112,6 @@ extension SettingsView {
         }
     }
 
-	@ViewBuilder
-	private func _feedback() -> some View {
-		Section {
-			NavigationLink(destination: AboutView()) {
-				Label {
-					Text(verbatim: .localized("About %@", arguments: Bundle.main.name))
-				} icon: {
-					FRAppIconView(size: 23)
-				}
-			}
-            
-			Link(destination: URL(string: "https://github.com/lethanhduy1996/KORA")!) {
-				Label("Nguồn mở • Feather (GPL-3.0)", systemImage: "doc.text")
-			}
-			Button(.localized("Submit Feedback"), systemImage: "safari") {
-				UIApplication.open(URL(string: "\(_githubUrl)/issues/new/choose")!)
-			}
-			Button(.localized("GitHub Repository"), systemImage: "safari") {
-				UIApplication.open(_githubUrl)
-			}
-		} footer: {
-			Text(.localized("If any issues occur within the app please report it via the GitHub repository. When submitting an issue, make sure to submit detailed information."))
-		}
-	}
-    
 	@ViewBuilder
 	private func _directories() -> some View {
 		NBSection(.localized("Misc")) {

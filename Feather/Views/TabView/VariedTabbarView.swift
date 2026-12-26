@@ -117,8 +117,13 @@ private struct KoraHomeView: View {
     @State private var files: [URL] = []
     @State private var search = ""
     @State private var newest = false
-    @State private var picking = false
-    @State private var linkPrompt = false
+    private enum Intake: String, Identifiable {
+        case local, remote
+        var id: String { rawValue }
+    }
+    @State private var intake: Intake?
+    @State private var picked: [URL] = []
+    @State private var downloaded: URL?
     @State private var editPrompt = false
     @State private var rename: URL?
     @State private var name = ""
@@ -170,21 +175,9 @@ private struct KoraHomeView: View {
             .onAppear { reload() }
             .onChange(of: phase) { value in if value == .active { reload() } }
             .quickLookPreview($preview)
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.item, .ipa, .tipa], allowsMultipleSelection: true) { result in
-                do { receive(try result.get()) } catch { errorText = error.localizedDescription }
-            }
             .sheet(isPresented: $sources) { SourcesView().presentationDragIndicator(.visible) }
             .sheet(isPresented: $sharing) { KoraFileShare(items: shareItems) }
             .fullScreenCover(item: $signing) { app in SigningView(app: app.base) }
-            .sheet(isPresented: $linkPrompt) {
-                KoraLinkSheet(folder: current, autoImport: true) { saved, auto in
-                    reset()
-                    if auto {
-                        DownloadManager.shared.enqueueLocalImports([saved])
-                        selection = .library
-                    }
-                }
-            }
             .alert(rename == nil ? "Thư mục mới" : "Đổi tên", isPresented: $editPrompt) {
                 TextField("Tên", text: $name)
                 Button("Hủy", role: .cancel) {}
@@ -201,15 +194,38 @@ private struct KoraHomeView: View {
                 Button("Đóng", role: .cancel) {}
             } message: { Text(errorText) }
         }
+        .sheet(item: $intake, onDismiss: finishIntake) { route in
+            switch route {
+            case .local:
+                KoraHomePicker { urls in
+                    picked = urls
+                    intake = nil
+                }
+            case .remote:
+                KoraLinkSheet(folder: current, autoImport: true) { saved, auto in
+                    downloaded = auto ? saved : nil
+                }
+            }
+        }
+    }
+
+    private func finishIntake() {
+        let local = picked
+        let remote = downloaded
+        picked = []
+        downloaded = nil
+        reset()
+        if !local.isEmpty { receive(local) }
+        else if let remote { prepare(remote) }
     }
 
     private var shortcuts: some View {
         HStack(spacing: 10) {
-            Button { picking = true } label: {
-                Label("Nhập tệp", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 32)
+            Button { intake = .local } label: {
+                Label("Nhập tệp", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
             }.buttonStyle(KoraSeasonButton())
-            Button { linkPrompt = true } label: {
-                Label("Tải từ link", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity, minHeight: 32)
+            Button { intake = .remote } label: {
+                Label("Tải từ link", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity, minHeight: 46).contentShape(Rectangle())
             }.buttonStyle(KoraSeasonButton(second: true))
         }.font(.subheadline.weight(.semibold))
         .padding(.horizontal).disabled(busy)
@@ -426,6 +442,28 @@ private struct KoraHomeView: View {
     }
 }
 
+private struct KoraHomePicker: UIViewControllerRepresentable {
+    let completion: ([URL]) -> Void
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let completion: ([URL]) -> Void
+        init(_ completion: @escaping ([URL]) -> Void) { self.completion = completion }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            completion(urls)
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { completion([]) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(completion) }
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+}
+
 private struct KoraFileShare: UIViewControllerRepresentable {
     let items: [URL]
     func makeUIViewController(context: Context) -> UIActivityViewController {
@@ -594,6 +632,7 @@ struct KoraSeasonButton: ButtonStyle {
                 else { KoraSky(season: season, second: second) }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.68 : 1)
     }
 }

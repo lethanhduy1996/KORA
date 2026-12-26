@@ -93,6 +93,11 @@ struct VariedTabbarView: View {
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+            } else if season == .aurora || season == .stars {
+                KoraCelestialLayer(season: season)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .tint(season == .classic ? (tintHex.uppercased() == "#E35C1A" ? Color.blue : Color(hex: tintHex)) : season.accent(scheme == .dark))
@@ -467,61 +472,106 @@ enum KoraSeason: String, CaseIterable {
 struct KoraSky: View {
     let season: KoraSeason
     var second = false
+    var body: some View {
+        LinearGradient(colors: season.colors(second), startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+// A single transparent scene across tab changes. Buttons keep their static gradients.
+private struct KoraCelestialLayer: View {
+    let season: KoraSeason
     @AppStorage("Kora.motion") private var motion = true
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var phase
-    @State private var visible = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: season.colors(second), startPoint: .topLeading, endPoint: .bottomTrailing)
-            TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !visible || !motion || reduce || phase != .active)) { tick in
-                Canvas { ctx, size in
-                    let time = motion && !reduce ? tick.date.timeIntervalSinceReferenceDate : 12.0
-                    paint(&ctx, size, time + (second ? 7 : 0))
+        if motion && !reduce && phase == .active {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
+                Canvas { context, size in
+                    let w = Double(size.width)
+                    let h = Double(size.height)
+                    guard w > 1, h > 1 else { return }
+                    let t = tick.date.timeIntervalSinceReferenceDate
+                    let dark = scheme == .dark
+                    if season == .aurora {
+                        ribbons(&context, w, h, t, dark)
+                    } else {
+                        meteors(&context, w, h, t, dark)
+                    }
+                    lights(&context, w, h, t, dark)
                 }
             }
         }
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
-        .allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private func paint(_ ctx: inout GraphicsContext, _ size: CGSize, _ t: Double) {
-        let w = Double(size.width), h = Double(size.height)
-        guard w > 1, h > 1 else { return }
-        if season == .aurora {
-            for i in 0..<3 {
-                let k = Double(i)
-                var wave = Path()
-                wave.move(to: CGPoint(x: 0, y: h))
-                for j in 0...40 {
-                    let x = Double(j) / 40
-                    let y = 0.76 + 0.14 * sin(t * 0.64 + x * 5 + k) + 0.06 * cos(x * 9 - t * 0.42)
-                    wave.addLine(to: CGPoint(x: x * w, y: h * y))
-                }
-                wave.addLine(to: CGPoint(x: w, y: h))
-                wave.closeSubpath()
-                let hue: Color = i == 0 ? .mint : (i == 1 ? .cyan : .purple)
-                ctx.fill(wave, with: .linearGradient(Gradient(colors: [hue.opacity(0.05), hue.opacity(0.65)]), startPoint: CGPoint(x: 0, y: h * 0.54), endPoint: CGPoint(x: 0, y: h)))
+    private func ribbons(_ ctx: inout GraphicsContext, _ w: Double, _ h: Double, _ t: Double, _ dark: Bool) {
+        let colors: [Color] = dark ? [.mint, .cyan, .purple] : [.teal, .blue, .indigo]
+        for i in 0..<3 {
+            let k = Double(i)
+            let base = h * (0.19 + 0.30 * k + 0.07 * sin(t * 0.29 + k))
+            let span = h * 0.27
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: base - span))
+            for step in 0...60 {
+                let u = Double(step) / 60
+                let swell = 0.085 * sin(4.6 * u + t * 0.52 + k * 2)
+                let ripple = 0.026 * cos(10 * u - t * 0.69 + k)
+                path.addLine(to: CGPoint(x: w * u, y: base + h * (swell + ripple)))
+            }
+            path.addLine(to: CGPoint(x: w, y: base - span))
+            path.closeSubpath()
+            let tint = colors[i]
+            let opacity = dark ? 0.21 : 0.12
+            let gradient = Gradient(colors: [tint.opacity(0), tint.opacity(opacity * 0.32), tint.opacity(opacity)])
+            let start = CGPoint(x: 0, y: base - span)
+            let end = CGPoint(x: 0, y: base + h * 0.08)
+            ctx.fill(path, with: .linearGradient(gradient, startPoint: start, endPoint: end))
+        }
+    }
+
+    private func lights(_ ctx: inout GraphicsContext, _ w: Double, _ h: Double, _ t: Double, _ dark: Bool) {
+        let stars = season == .stars
+        let count = Int(min(125.0, w * h / (stars ? 4700.0 : 9500.0)))
+        let tint: Color = dark ? .white : (stars ? .indigo : .teal)
+        for i in 0..<count {
+            let n = Double(i + 1)
+            let x = (n * 0.618034).truncatingRemainder(dividingBy: 1) * w
+            let y = (n * 0.414214).truncatingRemainder(dividingBy: 1) * h
+            let pulse = 0.5 + 0.5 * sin(t * (1.1 + 0.45 * cos(n)) + n * 5)
+            let alpha = (0.16 + 0.55 * pulse) * (dark ? 1.0 : 0.62)
+            let r = 0.65 + pulse * (i.isMultiple(of: 4) ? 1.05 : 0.45)
+            let point = CGRect(x: x-r, y: y-r, width: 2*r, height: 2*r)
+            ctx.fill(Path(ellipseIn: point), with: .color(tint.opacity(alpha)))
+            if stars && i.isMultiple(of: 8) {
+                let length = r * 3.2
+                var cross = Path()
+                cross.move(to: CGPoint(x: x-length, y: y))
+                cross.addLine(to: CGPoint(x: x+length, y: y))
+                cross.move(to: CGPoint(x: x, y: y-length))
+                cross.addLine(to: CGPoint(x: x, y: y+length))
+                ctx.stroke(cross, with: .color(tint.opacity(alpha * 0.72)), lineWidth: 0.9)
             }
         }
-        for i in 0..<Int(min(80, w / 6)) {
+    }
+
+    private func meteors(_ ctx: inout GraphicsContext, _ w: Double, _ h: Double, _ t: Double, _ dark: Bool) {
+        let tint: Color = dark ? .white : .indigo
+        for i in 0..<3 {
             let n = Double(i)
-            let x = (n * 0.618).truncatingRemainder(dividingBy: 1) * w
-            let y = (n * 37.9).truncatingRemainder(dividingBy: h)
-            let radius = i.isMultiple(of: 5) ? 1.45 : 0.8
-            let dim = y > h * 0.25 && y < h * 0.75 ? 0.18 : 0.85
-            let alpha = dim * (0.72 + 0.28 * sin(t * 1.7 + n))
-            let dot = Path(ellipseIn: CGRect(x: x, y: y, width: 2 * radius, height: 2 * radius))
-            ctx.fill(dot, with: .color((i.isMultiple(of: 5) ? Color.yellow : Color.white).opacity(alpha)))
-        }
-        if season == .stars {
-            let x = (t * 0.22).truncatingRemainder(dividingBy: 1) * (w + 60)
-            var streak = Path()
-            streak.move(to: CGPoint(x: x-48, y: 1))
-            streak.addLine(to: CGPoint(x: x, y: 13))
-            ctx.stroke(streak, with: .linearGradient(Gradient(colors: [.clear, .white]), startPoint: CGPoint(x: x-48, y: 1), endPoint: CGPoint(x: x, y: 13)), lineWidth: 1.2)
+            let progress = (t / 7.8 + n / 3).truncatingRemainder(dividingBy: 1) * 4.2
+            guard progress < 1 else { continue }
+            let x = (w + 140) * progress - 12
+            let y = h * (0.07 + n * 0.29 + progress * 0.24)
+            let head = CGPoint(x: x, y: y)
+            let tail = CGPoint(x: x-96, y: y - 96 * 0.24 * h / (w + 140))
+            var trail = Path()
+            trail.move(to: tail)
+            trail.addLine(to: head)
+            let gradient = Gradient(colors: [tint.opacity(0), tint.opacity(dark ? 0.81 : 0.48)])
+            ctx.stroke(trail, with: .linearGradient(gradient, startPoint: tail, endPoint: head), lineWidth: 1.5)
+            let dot = CGRect(x: x-1.8, y: y-1.8, width: 3.6, height: 3.6)
+            ctx.fill(Path(ellipseIn: dot), with: .color(tint.opacity(0.8)))
         }
     }
 }

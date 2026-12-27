@@ -127,6 +127,7 @@ private struct KoraHomeView: View {
     @State private var rename: URL?
     @State private var name = ""
     @State private var removing: URL?
+    @State private var inspection: KoraInspection?
     @State private var preview: URL?
     @State private var moving: URL?
     @State private var copying = false
@@ -156,7 +157,7 @@ private struct KoraHomeView: View {
     private var current: URL { path.last ?? root }
     private var visible: [URL] {
         files.filter { item in
-            if !item.hasDirectoryPath && package(item) != pickingProject { return false }
+            if !item.hasDirectoryPath && pickingProject && !package(item) { return false }
             if path.isEmpty && pickingProject && ["signed","unsigned"].contains(item.lastPathComponent.lowercased()) { return false }
             return search.isEmpty || titleForFile(item).localizedCaseInsensitiveContains(search)
         }
@@ -194,6 +195,12 @@ private struct KoraHomeView: View {
             .onAppear { if pickingProject { path = []; moving = nil; reset() } else { reload() } }
             .onChange(of: phase) { value in if value == .active { reload() } }
             .quickLookPreview($preview)
+            .sheet(item: $inspection) { item in
+                KoraInspectionView(url: item.url) { folder in
+                    path.append(folder)
+                    reset()
+                }
+            }
             .sheet(isPresented: $sources) { SourcesView().presentationDragIndicator(.visible) }
             .sheet(isPresented: $sharing) { KoraFileShare(items: shareItems) }
 
@@ -221,7 +228,7 @@ private struct KoraHomeView: View {
                     intake = nil
                 }
             case .remote:
-                KoraLinkSheet(folder: current, autoImport: true) { saved, auto in
+                KoraLinkSheet(folder: current, autoImport: false) { saved, auto in
                     downloaded = auto ? saved : nil
                 }
             }
@@ -297,7 +304,10 @@ private struct KoraHomeView: View {
                     if !chosen.insert(url).inserted { chosen.remove(url) }
                 } else if folder {
                     path.append(url); reset()
-                } else if package(url) && !busy { prepare(url) } else { preview = url }
+                } else if pickingProject && package(url) && !busy { prepare(url) }
+                else if !readOnly && (KoraInspection.archive(url) || !QLPreviewController.canPreview(url as NSURL)) {
+                    inspection = KoraInspection(url: url)
+                } else { preview = url }
             } label: {
                 HStack(spacing: 12) {
                     if choosing && !(path.isEmpty && managed(url)) { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
@@ -311,11 +321,14 @@ private struct KoraHomeView: View {
                 }.frame(minHeight: 46).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if !choosing {
-                if package(url) && !folder {
+                if pickingProject && package(url) && !folder {
                     Button("Nhập") { prepare(url) }.buttonStyle(.bordered).buttonBorderShape(.capsule).disabled(busy)
                 } else if folder {
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                 } else {
+                    if package(url) && !readOnly {
+                        Button("Nhập") { prepare(url) }.buttonStyle(.bordered).buttonBorderShape(.capsule).disabled(busy)
+                    }
                     if !readOnly { Menu { options(url) } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) } }
                 }
             }
@@ -323,6 +336,11 @@ private struct KoraHomeView: View {
     }
 
     @ViewBuilder private func options(_ url: URL) -> some View {
+        if !url.hasDirectoryPath {
+            Button(KoraInspection.archive(url) ? "Phân tích và giải nén" : "Phân tích tệp", systemImage: "doc.text.magnifyingglass") {
+                inspection = KoraInspection(url: url)
+            }
+        }
         if package(url) && !url.hasDirectoryPath {
             Button("Nhập để ký", systemImage: "signature") { prepare(url) }.disabled(busy)
         }
@@ -342,8 +360,9 @@ private struct KoraHomeView: View {
         do {
             let fm = FileManager.default
             try fm.createDirectory(at: root.appendingPathComponent("KORA Files", isDirectory: true), withIntermediateDirectories: true)
-            let list = try fm.contentsOfDirectory(at: current, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey], options: [.skipsHiddenFiles])
+            let list = try fm.contentsOfDirectory(at: current, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey], options: readOnly ? [.skipsHiddenFiles] : [])
             files = list.filter { item in
+                if path.isEmpty && item.lastPathComponent.hasPrefix(".") && item.hasDirectoryPath { return false }
                 if path.isEmpty && ["archives", "certificates", "inbox"].contains(item.lastPathComponent.lowercased()) { return false }
                 return (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
             }.sorted { lhs, rhs in
@@ -418,10 +437,8 @@ private struct KoraHomeView: View {
                     return output
                 }.value
                 reset()
-                let packages = saved.filter { package($0) }
-                if !packages.isEmpty {
-                    DownloadManager.shared.enqueueLocalImports(packages)
-                    selection = .projects
+                if saved.count == 1, let file = saved.first, KoraInspection.archive(file), current == target {
+                    inspection = KoraInspection(url: file)
                 }
             } catch { errorText = error.localizedDescription }
         }
@@ -447,7 +464,7 @@ private struct KoraHomePicker: UIViewControllerRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(completion) }
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item], asCopy: true)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
         return picker

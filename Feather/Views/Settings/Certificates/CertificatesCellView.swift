@@ -16,7 +16,7 @@ struct CertificatesCellView: View {
 	
 	// MARK: Body
 	var body: some View {
-		VStack(spacing: 6) {
+		VStack(alignment: .leading, spacing: 4) {
 			let title = {
 				var title = cert.nickname ?? data?.Name ?? .localized("Unknown")
 				
@@ -34,7 +34,7 @@ struct CertificatesCellView: View {
 			
 			_certInfoPill(data: cert)
 		}
-		.frame(height: 80)
+		.frame(minHeight: 62)
 		.contentTransition(.opacity)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.onAppear {

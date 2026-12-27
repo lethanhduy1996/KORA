@@ -13,6 +13,7 @@ import IDeviceSwift
 
 // MARK: - View
 struct SettingsView: View {
+    @State private var certificateDetails: CertificatePair?
 	@AppStorage("feather.selectedCert") private var _storedSelectedCert: Int = 0
 	@State private var _currentIcon: String? = UIApplication.shared.alternateIconName
 	
@@ -53,7 +54,16 @@ struct SettingsView: View {
 				NBSection(.localized("Certificates")) {
                     
 					if let cert = selectedCertificate {
-						CertificatesCellView(cert: cert)
+						Button { certificateDetails = cert } label: {
+                            HStack {
+                                CertificatesCellView(cert: cert)
+                                Image(systemName: "info.circle").foregroundStyle(.tint)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        .accessibilityHint("Xem chi tiết chứng chỉ")
+                        .sheet(item: $certificateDetails) { item in
+                            CertificatesInfoView(cert: item)
+                        }
 					} else {
 						Text(.localized("No Certificate"))
 							.font(.footnote)

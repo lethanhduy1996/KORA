@@ -19,6 +19,7 @@ struct CertificatesView: View {
 	@State private var _isRenamingPresenting = false
 	@State private var _isSelectedInfoPresenting: CertificatePair?
 	@State private var _certToRename: CertificatePair?
+    @State private var pendingDelete: CertificatePair?
 	@State private var _newNickname: String = ""
 
 	// MARK: Fetch
@@ -65,18 +66,6 @@ struct CertificatesView: View {
 		}
 		.toolbar {
 			if _bindingSelectedCert == nil {
-				ToolbarItem(placement: .topBarLeading) {
-					Button("Kiểm tra") {
-						let index = _selectedCertBinding.wrappedValue
-						if _certificates.indices.contains(index) {
-							_isSelectedInfoPresenting = _certificates[index]
-						} else if let first = _certificates.first {
-							_selectedCertBinding.wrappedValue = 0
-							_isSelectedInfoPresenting = first
-						}
-					}
-					.disabled(_certificates.isEmpty)
-				}
 				NBToolbarButton(
 					systemImage: "cloud",
 					style: .icon,
@@ -132,13 +121,21 @@ struct CertificatesView: View {
 			}
 		}
 		.sheet(item: $_isSelectedInfoPresenting) { cert in
-			CertificatesInfoView(cert: cert)
+			CertificatesInfoView(cert: cert, useForSigning: _bindingSelectedCert == nil && _certificates.firstIndex(of: cert) != _storedSelectedCert ? {
+                guard let index = _certificates.firstIndex(of: cert) else { return }
+                _storedSelectedCert = index
+                _isSelectedInfoPresenting = nil
+            } : nil)
 		}
 		.sheet(isPresented: $_isAddingPresenting) {
 			CertificatesAddView()
 				.presentationDetents([.medium])
 		}
-		.alert(.localized("Change Nickname"), isPresented: $_isRenamingPresenting, presenting: _certToRename) { cert in
+        .alert("Xóa chứng chỉ?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), presenting: pendingDelete) { item in
+            Button("Xóa", role: .destructive) { Storage.shared.deleteCertificate(for: item) }
+            Button("Hủy", role: .cancel) {}
+        } message: { item in Text(item.nickname ?? "Chứng chỉ này sẽ bị xóa khỏi KORA.") }
+        .alert(.localized("Change Nickname"), isPresented: $_isRenamingPresenting, presenting: _certToRename) { cert in
 			TextField(.localized("Nickname"), text: $_newNickname)
 			Button(.localized("Cancel"), role: .cancel) { }
 			Button(.localized("OK")) {
@@ -153,66 +150,49 @@ struct CertificatesView: View {
 extension CertificatesView {
 	@ViewBuilder
 	private func _cellButton(for cert: CertificatePair, at index: Int) -> some View {
-		let cornerRadius = {
-			if #available(iOS 26.0, *) {
-				28.0
-			} else {
-				10.5
-			}
-		}()
-		
-		Button {
-			_selectedCertBinding.wrappedValue = index
-		} label: {
-			CertificatesCellView(
-				cert: cert
-			)
-			.padding()
-			.background(
-				RoundedRectangle(cornerRadius: cornerRadius)
-					.fill(Color(uiColor: .quaternarySystemFill))
-			)
-			.overlay(
-				RoundedRectangle(cornerRadius: cornerRadius)
-					.strokeBorder(
-						_selectedCertBinding.wrappedValue == index ? Color.accentColor : Color.clear,
-						lineWidth: 2
-					)
-			)
-			.contextMenu {
-				_contextActions(for: cert)
-				if cert.isDefault != true {
-					Divider()
-					_actions(for: cert)
-				}
-			}
-			.transaction {
-				$0.animation = nil
-			}
-		}
-		.buttonStyle(.plain)
-	}
-	
-	@ViewBuilder
-	private func _actions(for cert: CertificatePair) -> some View {
-		Button(.localized("Delete"), systemImage: "trash", role: .destructive) {
-			Storage.shared.deleteCertificate(for: cert)
-		}
-	}
-	
-	@ViewBuilder
-	private func _contextActions(for cert: CertificatePair) -> some View {
-		Button(.localized("Get Info"), systemImage: "info.circle") {
-			_isSelectedInfoPresenting = cert
-		}
-		Button(.localized("Change Nickname"), systemImage: "pencil") {
-			_newNickname = cert.nickname ?? ""
-			_certToRename = cert
-			_isRenamingPresenting = true
-		}
-		Divider()
-		Button("Kiểm tra chứng chỉ", systemImage: "checkmark.shield") {
-			_isSelectedInfoPresenting = cert
-		}
-	}
+        let active = _selectedCertBinding.wrappedValue == index
+        HStack(spacing: 0) {
+            Button {
+                if let selection = _bindingSelectedCert {
+                    selection.wrappedValue = index
+                } else {
+                    _isSelectedInfoPresenting = cert
+                }
+            } label: {
+                CertificatesCellView(cert: cert)
+                    .padding(.leading, 14).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(_bindingSelectedCert == nil ? "Xem chi tiết chứng chỉ" : "Chọn chứng chỉ để ký")
+            if _bindingSelectedCert == nil {
+                Menu {
+                    if !active {
+                        Button("Dùng để ký", systemImage: "checkmark.seal") { _storedSelectedCert = index }
+                    }
+                    Button("Đổi tên", systemImage: "pencil") {
+                        _newNickname = cert.nickname ?? ""
+                        _certToRename = cert
+                        _isRenamingPresenting = true
+                    }
+                    if cert.isDefault != true {
+                        Button("Xóa", systemImage: "trash", role: .destructive) { pendingDelete = cert }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+                }.accessibilityLabel("Tùy chọn chứng chỉ")
+            } else {
+                Button { _isSelectedInfoPresenting = cert } label: {
+                    Image(systemName: "info.circle").font(.title3).frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("Xem chi tiết chứng chỉ")
+            }
+        }
+        .padding(.trailing, 4)
+        .background(Color(uiColor: .quaternarySystemFill), in: RoundedRectangle(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(active ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                .allowsHitTesting(false)
+        }
+    }
 }

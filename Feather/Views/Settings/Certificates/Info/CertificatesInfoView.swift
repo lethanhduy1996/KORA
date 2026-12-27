@@ -17,6 +17,7 @@ struct CertificatesInfoView: View {
 	@State var data: Certificate?
 	
 	var cert: CertificatePair
+    var useForSigning: (() -> Void)? = nil
 	
 	// MARK: Body
 	var body: some View {
@@ -39,7 +40,12 @@ struct CertificatesInfoView: View {
 				}
 			}
 			.toolbar {
-				NBToolbarButton(role: .close)
+				if let useForSigning {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Dùng để ký", action: useForSigning).font(.subheadline)
+                    }
+                }
+                NBToolbarButton(role: .close)
 			}
 		}
 		.onAppear {
@@ -206,10 +212,10 @@ private struct KoraCertificateAudit: View {
 				Label("KORA từng ghi nhận thu hồi", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
 			}
 			if let report {
-				LabeledContent("P12", value: report.identity)
+				LabeledContent("P12", value: report.identity).font(.subheadline)
 				LabeledContent("Khớp hồ sơ", value: report.match.map { $0 ? "Có" : "Không" } ?? "Chưa rõ")
 					.foregroundColor(report.match == true ? .green : report.match == false ? .red : .orange)
-				LabeledContent("Tin cậy và OCSP", value: report.status)
+				LabeledContent("OCSP", value: report.status)
 					.foregroundColor(report.confirmed && !cert.revoked ? .green : .orange)
 				Button { self.report = nil; attempt += 1 } label: {
 					Label("Kiểm tra lại", systemImage: "arrow.clockwise")
@@ -221,7 +227,7 @@ private struct KoraCertificateAudit: View {
 			Text("Kiểm tra chứng chỉ")
 		} footer: {
 			if report != nil {
-				Text("Kiểm tra lúc \(checked.formatted(date: .abbreviated, time: .standard)). iOS có thể dùng kết quả OCSP đã lưu. Kết quả không đảm bảo cài đặt thành công.")
+				Text("Lúc \(checked.formatted(date: .omitted, time: .standard)) · iOS có thể dùng kết quả OCSP đã lưu.")
 			}
 		}
 		.task(id: attempt) {
@@ -284,6 +290,7 @@ private struct KoraBundleCheck: View {
     let profile: Certificate
     @State private var candidate = ""
     @State private var copyToken: UUID?
+    @State private var expanded = false
 
     private var rule: KoraBundleRule? {
         let rights = profile.Entitlements
@@ -295,14 +302,24 @@ private struct KoraBundleCheck: View {
     var body: some View {
         Section {
             if let rule {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(rule.wildcard ? "Mẫu Bundle ID" : "Bundle ID")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(verbatim: rule.pattern).font(.system(.body, design: .monospaced))
-                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    }
-                    Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rule.wildcard ? "Mẫu Bundle ID" : "Bundle ID")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(verbatim: rule.pattern)
+                                    .font(.system(.subheadline, design: .monospaced))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityHint("Đối chiếu Bundle ID")
                     Button {
                         UIPasteboard.general.string = rule.pattern
                         let token = UUID()
@@ -312,16 +329,22 @@ private struct KoraBundleCheck: View {
                             if copyToken == token { copyToken = nil }
                         }
                     } label: {
-                        Label(copyToken != nil ? "Đã chép" : (rule.wildcard ? "Chép mẫu" : "Sao chép"),
-                              systemImage: copyToken != nil ? "checkmark" : "doc.on.doc")
-                            .font(.subheadline.weight(.medium)).frame(minHeight: 32)
-                    }.buttonStyle(.bordered).fixedSize()
+                        Image(systemName: copyToken == nil ? "doc.on.doc" : "checkmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(copyToken == nil ? Color.accentColor : Color.green)
+                            .frame(width: 32, height: 32)
+                            .background(Color.accentColor.opacity(0.1), in: Circle())
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(copyToken != nil ? "Đã sao chép" : (rule.wildcard ? "Sao chép mẫu Bundle ID" : "Sao chép Bundle ID"))
                 }
-                if rule.wildcard {
-                    Text(rule.pattern == "*" ? "Hồ sơ cho phép nhiều Bundle ID. Khi ký, dùng mã cụ thể của ứng dụng." : "Dấu * là phần thay đổi. Hãy dùng Bundle ID cụ thể khi ký.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                DisclosureGroup("Đối chiếu Bundle ID") {
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
+                if expanded {
+                    VStack(alignment: .leading, spacing: 8) {
+                    if rule.wildcard {
+                        Text("Dấu * là phần thay đổi. Khi ký, dùng mã cụ thể của ứng dụng.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     TextField("Dán Bundle ID của ứng dụng", text: $candidate)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                     let id = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -335,7 +358,8 @@ private struct KoraBundleCheck: View {
                                 .foregroundColor(ok ? .green : .red)
                         }
                     }
-                }.font(.subheadline)
+                    }.font(.subheadline)
+                }
             } else {
                 Label("Không xác định được Bundle ID từ hồ sơ.", systemImage: "questionmark.circle")
                     .font(.subheadline).foregroundStyle(.secondary)

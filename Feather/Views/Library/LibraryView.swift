@@ -32,11 +32,13 @@ struct LibraryView: View {
 	@State private var _searchText = ""
 	var projects = false
     var openFiles: () -> Void = {}
+    var receiveFiles: (KoraFileSelection) -> Void = { _ in }
     @AppStorage("Kora.projectSort") private var sort = 0
     @AppStorage("Kora.projectOrder") private var order = ""
-    init(projects: Bool = false, openFiles: @escaping () -> Void = {}) {
+    init(projects: Bool = false, receiveFiles: @escaping (KoraFileSelection) -> Void = { _ in }, openFiles: @escaping () -> Void = {}) {
         self.projects = projects
         self.openFiles = openFiles
+        self.receiveFiles = receiveFiles
     }
 	
 	
@@ -148,7 +150,7 @@ struct LibraryView: View {
                                 .foregroundStyle(.secondary)
                             Text(_searchText.isEmpty ? (projects ? "Chưa có dự án" : "Chưa có ứng dụng đã ký") : "Không có kết quả")
                                 .font(.headline)
-                            Text(_searchText.isEmpty ? (projects ? "Nhấn + để nhập IPA." : "Ký một dự án để xem kết quả ở đây.") : "Thử tên hoặc mã ứng dụng khác.")
+                            Text(_searchText.isEmpty ? (projects ? "Nhấn + để nhập tệp từ máy." : "Ký một dự án để xem kết quả ở đây.") : "Thử tên hoặc mã ứng dụng khác.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -293,14 +295,14 @@ extension LibraryView {
 
     @ViewBuilder
     private func _importActions() -> some View {
-        Button("Tệp hệ thống", systemImage: "doc.badge.plus") {
-            KoraDocumentPicker.shared.present(multiple: true, asCopy: true)
+        Button("Tệp hệ thống · Mọi định dạng", systemImage: "doc.badge.plus") {
+            KoraDocumentPicker.shared.present(multiple: true, asCopy: true, receiveFiles: receiveFiles)
         }
         Button("Chọn từ Tệp KORA", systemImage: "folder") { openFiles() }
         Button("Nhập liên kết", systemImage: "link") { _isDownloadingPresenting = true }
         Divider()
-        Button("Nhập IPA lớn", systemImage: "externaldrive") {
-            KoraDocumentPicker.shared.present(multiple: false, asCopy: false)
+        Button("Nhập tệp lớn", systemImage: "externaldrive") {
+            KoraDocumentPicker.shared.present(multiple: false, asCopy: false, receiveFiles: receiveFiles)
         }
     }
 }
@@ -376,7 +378,9 @@ private final class KoraDocumentPicker: NSObject, UIDocumentPickerDelegate {
     static let shared = KoraDocumentPicker()
     private weak var activePicker: UIDocumentPickerViewController?
 
-    func present(multiple: Bool, asCopy: Bool) {
+    private var receiveFiles: ((KoraFileSelection) -> Void)?
+
+    func present(multiple: Bool, asCopy: Bool, receiveFiles: @escaping (KoraFileSelection) -> Void) {
         guard activePicker == nil else { return }
         let manager = DownloadManager.shared
         let root = UIApplication.shared.connectedScenes
@@ -388,10 +392,11 @@ private final class KoraDocumentPicker: NSObject, UIDocumentPickerDelegate {
             manager.lastLocalImportStatus = "Không thể mở trình chọn tệp: chưa có cửa sổ đang hoạt động."
             return
         }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item, .ipa, .tipa], asCopy: asCopy)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item, .data, .zip, .ipa, .tipa], asCopy: asCopy)
         picker.allowsMultipleSelection = multiple
         picker.delegate = self
         activePicker = picker
+        self.receiveFiles = receiveFiles
         manager.lastLocalImportStatus = asCopy ? "Đang chọn tệp (chế độ tương thích)." : "Đang chọn tệp (đọc trực tiếp)."
         presenter.present(picker, animated: true)
     }
@@ -399,16 +404,25 @@ private final class KoraDocumentPicker: NSObject, UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let manager = DownloadManager.shared
         let packages = urls.filter { ["ipa", "tipa"].contains($0.pathExtension.lowercased()) }
-        if packages.isEmpty {
-            manager.lastLocalImportStatus = "Vui lòng chọn tệp .ipa hoặc .tipa."
-        } else {
-            manager.lastLocalImportStatus = "Đã nhận \(packages.count) tệp từ iOS. Đang xử lý."
+        let others = urls.filter { !["ipa", "tipa"].contains($0.pathExtension.lowercased()) }
+        let deliver = receiveFiles
+        receiveFiles = nil
+        activePicker = nil
+        manager.lastLocalImportStatus = nil
+        if !packages.isEmpty {
+            manager.lastLocalImportStatus = "Đã nhận \(packages.count) ứng dụng. Đang xử lý."
             manager.enqueueLocalImports(packages)
         }
-        activePicker = nil
+        if !others.isEmpty {
+            let batch = KoraFileSelection(others)
+            if let transition = controller.transitionCoordinator,
+               transition.animate(alongsideTransition: nil, completion: { _ in deliver?(batch) }) { return }
+            DispatchQueue.main.async { deliver?(batch) }
+        }
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        receiveFiles = nil
         DownloadManager.shared.lastLocalImportStatus = nil
         activePicker = nil
     }

@@ -66,21 +66,37 @@ private enum KoraTab: Hashable, CaseIterable {
     }
 }
 
+final class KoraFileSelection: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+    private let scoped: [URL]
+    init(_ files: [URL]) {
+        urls = files
+        scoped = files.filter { $0.startAccessingSecurityScopedResource() }
+    }
+    deinit { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+}
+
 struct VariedTabbarView: View {
     @AppStorage("Kora.season") private var season = KoraSeason.winter
     @Environment(\.colorScheme) private var scheme
     @State private var selection: KoraTab = .projects
     @State private var pickingProject = false
+    @State private var incoming: KoraFileSelection?
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
     var body: some View {
         TabView(selection: $selection) {
-            LibraryView(projects: true, openFiles: { pickingProject = true; selection = .home })
+            LibraryView(projects: true, receiveFiles: { batch in
+                pickingProject = false
+                incoming = batch
+                selection = .home
+            }, openFiles: { pickingProject = true; selection = .home })
                 .tabItem { Label(KoraTab.projects.title, systemImage: KoraTab.projects.icon) }
                 .tag(KoraTab.projects)
             LibraryView(projects: false)
                 .tabItem { Label(KoraTab.library.title, systemImage: KoraTab.library.icon) }
                 .tag(KoraTab.library)
-            KoraHomeView(selection: $selection, pickingProject: $pickingProject)
+            KoraHomeView(selection: $selection, pickingProject: $pickingProject, incoming: $incoming)
                 .tabItem { Label(KoraTab.home.title, systemImage: KoraTab.home.icon) }
                 .tag(KoraTab.home)
             SettingsView()
@@ -109,6 +125,7 @@ struct VariedTabbarView: View {
 private struct KoraHomeView: View {
     @Binding var selection: KoraTab
     @Binding var pickingProject: Bool
+    @Binding var incoming: KoraFileSelection?
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var sources = false
@@ -157,7 +174,6 @@ private struct KoraHomeView: View {
     private var current: URL { path.last ?? root }
     private var visible: [URL] {
         files.filter { item in
-            if !item.hasDirectoryPath && pickingProject && !package(item) { return false }
             if path.isEmpty && pickingProject && ["signed","unsigned"].contains(item.lastPathComponent.lowercased()) { return false }
             return search.isEmpty || titleForFile(item).localizedCaseInsensitiveContains(search)
         }
@@ -188,12 +204,20 @@ private struct KoraHomeView: View {
                 }
                 fileList
             }
-            .navigationTitle(path.isEmpty ? (pickingProject ? "Chọn IPA" : "Tệp") : current.lastPathComponent)
+            .navigationTitle(path.isEmpty ? (pickingProject ? "Chọn tệp" : "Tệp") : current.lastPathComponent)
             .onChange(of: pickingProject) { _ in path = []; moving = nil; reset() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { controls }
             .onAppear { if pickingProject { path = []; moving = nil; reset() } else { reload() } }
             .onChange(of: phase) { value in if value == .active { reload() } }
+            .task(id: incoming?.id) {
+                guard let batch = incoming else { return }
+                incoming = nil
+                path = []
+                moving = nil
+                reset()
+                receive(batch.urls, selectionBatch: batch)
+            }
             .quickLookPreview($preview)
             .sheet(item: $inspection) { item in
                 KoraInspectionView(url: item.url) { folder in
@@ -286,7 +310,7 @@ private struct KoraHomeView: View {
                 row(url)
             }
             if visible.isEmpty {
-                Text(search.isEmpty ? (pickingProject ? "Không có IPA trong thư mục này." : readOnly ? "Thư mục trống." : "Nhấn + để thêm tệp hoặc tạo thư mục.") : "Không tìm thấy tệp.")
+                Text(search.isEmpty ? (pickingProject ? "Thư mục này chưa có tệp." : readOnly ? "Thư mục trống." : "Nhấn + để thêm tệp hoặc tạo thư mục.") : "Không tìm thấy tệp.")
                     .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
         }.listStyle(.plain).refreshable { reload() }.scrollDismissesKeyboard(.interactively)
@@ -397,17 +421,22 @@ private struct KoraHomeView: View {
         } catch { errorText = error.localizedDescription }
     }
 
-    private func receive(_ urls: [URL]) {
-        let target = current
+    private func receive(_ urls: [URL], selectionBatch: KoraFileSelection? = nil) {
+        let target = selectionBatch == nil ? current : root
         busy = true
         Task {
-            defer { busy = false; reload() }
+            defer {
+                withExtendedLifetime(selectionBatch) {}
+                busy = false
+                reload()
+            }
             do {
-                let saved = try await Task.detached(priority: .userInitiated) { () throws -> [URL] in
+                let (saved, failures) = try await Task.detached(priority: .userInitiated) { () throws -> ([URL], [String]) in
                     let fm = FileManager.default
                     try fm.createDirectory(at: target, withIntermediateDirectories: true)
                     var output: [URL] = []
-                    for url in urls {
+                    var failures: [String] = []
+                    func copyFile(_ url: URL) throws {
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         var issue: NSError?
@@ -434,10 +463,19 @@ private struct KoraHomeView: View {
                         guard let result else { throw CocoaError(.fileReadUnknown) }
                         output.append(try result.get())
                     }
-                    return output
+                    for url in urls {
+                        do { try copyFile(url) }
+                        catch { failures.append(url.lastPathComponent + " – " + error.localizedDescription) }
+                    }
+                    return (output, failures)
                 }.value
                 reset()
-                if saved.count == 1, let file = saved.first, KoraInspection.archive(file), current == target {
+                if !failures.isEmpty {
+                    errorText = "Đã nhập \(saved.count)/\(urls.count) tệp. Không thể nhập:\n" + failures.prefix(4).joined(separator: "\n")
+                    return
+                }
+                if saved.count == 1, let file = saved.first, current == target,
+                   selectionBatch != nil || KoraInspection.archive(file) {
                     inspection = KoraInspection(url: file)
                 }
             } catch { errorText = error.localizedDescription }
@@ -464,7 +502,7 @@ private struct KoraHomePicker: UIViewControllerRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(completion) }
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .zip, .item], asCopy: true)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
         return picker

@@ -57,8 +57,8 @@ private struct KoraReport {
             return report
         }
         report.zipped = true
-        report.kind = "ZIP · " + (url.pathExtension.isEmpty ? "Tệp nén" : url.pathExtension.uppercased())
-        let invalid = Failure("Gói bị lỗi, có mật khẩu hoặc dùng định dạng nén chưa hỗ trợ.")
+        report.kind = ["", "zip"].contains(url.pathExtension.lowercased()) ? "ZIP" : url.pathExtension.uppercased() + " · ZIP"
+        let invalid = Failure("Không đọc được danh mục ZIP. Hãy kiểm tra xem đã tải đủ gói chưa.")
         try fh.seek(toOffset: length > 65557 ? length - 65557 : 0)
         let tail = [UInt8](try fh.readToEnd() ?? Data())
         func word(_ i: Int) -> Int { Int(tail[i]) + Int(tail[i+1]) * 256 }
@@ -69,6 +69,9 @@ private struct KoraReport {
         guard expected <= 50000 else { throw Failure("Gói vượt giới hạn 50.000 mục.") }
         guard let archive = try? ZIPFoundation.Archive(url: url, accessMode: .read) else { throw invalid }
         let limit: UInt64 = 8 * 1024 * 1024 * 1024
+        // Standardize both sides identically, including /var vs /private/var on iOS.
+        let base = output?.resolvingSymlinksInPath().standardizedFileURL
+        let rootParts = base?.pathComponents ?? []
         var nameBytes = 0
         var skipped = 0
         var scanned = 0
@@ -91,33 +94,53 @@ private struct KoraReport {
             if !folder { report.count += 1 }
             let plist = parts.count == 3 && parts[0] == "Payload" && parts[1].hasSuffix(".app") && parts[2] == "Info.plist" && bytes <= 1048576 && report.app.isEmpty
             if output == nil && !plist { continue }
-            var file: FileHandle?
-            if let output {
-                let target = output.appendingPathComponent(parts.joined(separator: "/"), isDirectory: folder)
-                guard target.standardizedFileURL.path.hasPrefix(output.standardizedFileURL.path + "/") else { throw invalid }
-                try fm.createDirectory(at: folder ? target : target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                if folder { continue }
-                try Data().write(to: target, options: .withoutOverwriting)
-                file = try FileHandle(forWritingTo: target)
-            }
-            defer { try? file?.close() }
-            var data = Data()
-            var written: UInt64 = 0
-            let crc = try archive.extract(entry, bufferSize: 65536) { chunk in
-                try Task.checkCancellation()
-                guard UInt64(chunk.count) <= bytes - written else { throw invalid }
-                written += UInt64(chunk.count)
-                if plist { data.append(chunk) }
-                try file?.write(contentsOf: chunk)
-            }
-            guard written == bytes, crc == entry.checksum else { throw invalid }
-            if plist, let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] {
-                report.app = [dict["CFBundleDisplayName"] as? String ?? dict["CFBundleName"] as? String,
-                              dict["CFBundleIdentifier"] as? String, dict["CFBundleShortVersionString"] as? String,
-                              (dict["MinimumOSVersion"] as? String).map { "iOS " + $0 + "+" }].compactMap { $0 }
+            do {
+                var file: FileHandle?
+                if let output = base {
+                    var target = output
+                    for (index, part) in parts.enumerated() {
+                        target.appendPathComponent(String(part), isDirectory: folder || index < parts.count - 1)
+                    }
+                    // A directory URL can already end with "/". Compare components, never string prefixes.
+                    let actual = target.standardizedFileURL.pathComponents
+                    guard actual.count == rootParts.count + parts.count, actual.starts(with: rootParts) else {
+                        throw Failure("Đường dẫn không hợp lệ trong gói.")
+                    }
+                    try fm.createDirectory(at: folder ? target : target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if folder { continue }
+                    try Data().write(to: target, options: .withoutOverwriting)
+                    file = try FileHandle(forWritingTo: target)
+                }
+                defer { try? file?.close() }
+                var data = Data()
+                var written: UInt64 = 0
+                let crc = try archive.extract(entry, bufferSize: 65536) { chunk in
+                    try Task.checkCancellation()
+                    guard UInt64(chunk.count) <= bytes - written else { throw Failure("Dữ liệu vượt kích thước đã khai báo.") }
+                    if chunk.isEmpty { return }
+                    written += UInt64(chunk.count)
+                    if plist { data.append(chunk) }
+                    try file?.write(contentsOf: chunk)
+                }
+                try file?.close()
+                file = nil
+                guard written == bytes else { throw Failure("Chỉ đọc được \(written)/\(bytes) byte.") }
+                guard crc == entry.checksum else { throw Failure("Mã kiểm tra CRC không khớp. Hãy thử tải lại tệp.") }
+                if plist, let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] {
+                    report.app = [dict["CFBundleDisplayName"] as? String ?? dict["CFBundleName"] as? String,
+                                  dict["CFBundleIdentifier"] as? String, dict["CFBundleShortVersionString"] as? String,
+                                  (dict["MinimumOSVersion"] as? String).map { "iOS " + $0 + "+" }].compactMap { $0 }
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                let reason = error is ZIPFoundation.Archive.ArchiveError
+                    ? "Không giải nén được mục này (\(String(describing: error)))."
+                    : error.localizedDescription
+                throw Failure("Mục \(scanned)/\(expected) · \(name)\n\(reason)")
             }
         }
-        guard scanned == expected else { throw invalid }
+        guard scanned == expected else { throw Failure("Chỉ đọc được \(scanned)/\(expected) mục. Kiểm tra mật khẩu và định dạng gói.") }
         if skipped > 0 { report.note = "Bỏ qua \(skipped) liên kết tượng trưng." }
         return report
     }

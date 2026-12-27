@@ -89,6 +89,8 @@ jobs:
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)
           PY
           shasum -a 256 packages/KORA.ipa > packages/KORA.ipa.sha256
+      - name: Test KORA extraction on ZIP and built IPA
+        run: bash .github/test-extraction.sh
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:

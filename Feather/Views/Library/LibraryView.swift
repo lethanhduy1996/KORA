@@ -44,9 +44,9 @@ struct LibraryView: View {
 	
 	// horror
 	private func filteredAndSortedApps<T>(from apps: FetchedResults<T>) -> [T] where T: NSManagedObject & AppInfoPresentable {
-		apps.filter {
-			_searchText.isEmpty ||
-				(($0.value(forKey: "name") as? String)?.localizedCaseInsensitiveContains(_searchText) ?? false) || ($0.identifier?.localizedCaseInsensitiveContains(_searchText) ?? false)
+		if _searchText.isEmpty { return Array(apps) }
+        return apps.filter {
+				($0.name?.localizedCaseInsensitiveContains(_searchText) ?? false) || ($0.identifier?.localizedCaseInsensitiveContains(_searchText) ?? false)
 		}
 	}
 	
@@ -86,7 +86,9 @@ struct LibraryView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(projects ? "Dự án" : "Ứng dụng") {
+		let signedRows: [Signed] = projects ? [] : _filteredSignedApps
+        let projectRows: [Imported] = projects ? _filteredImportedApps : []
+        return NBNavigationView(projects ? "Dự án" : "Ứng dụng") {
 			NBListAdaptable {
                 if projects, let status = downloadManager.lastLocalImportStatus {
                     Section {
@@ -101,12 +103,12 @@ struct LibraryView: View {
                         }
                     }
                 }
-				if !projects, !_filteredSignedApps.isEmpty {
+				if !projects, !signedRows.isEmpty {
 					NBSection(
 						.localized("Signed"),
-						secondary: _filteredSignedApps.count.description
+						secondary: signedRows.count.description
 					) {
-						ForEach(_filteredSignedApps, id: \.uuid) { app in
+						ForEach(signedRows, id: \.uuid) { app in
 							LibraryCellView(
 								app: app,
 								selectedInfoAppPresenting: $_selectedInfoAppPresenting,
@@ -119,9 +121,9 @@ struct LibraryView: View {
 					}
 				}
 				
-				if projects, !_filteredImportedApps.isEmpty {
+				if projects, !projectRows.isEmpty {
 					Section {
-						ForEach(_filteredImportedApps, id: \.uuid) { app in
+						ForEach(projectRows, id: \.uuid) { app in
 							LibraryCellView(
 								app: app,
 								selectedInfoAppPresenting: $_selectedInfoAppPresenting,
@@ -138,7 +140,7 @@ struct LibraryView: View {
                         .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
 					}
 				}
-                if (projects ? _filteredImportedApps.isEmpty : _filteredSignedApps.isEmpty) {
+                if (projects ? projectRows.isEmpty : signedRows.isEmpty) {
                     Section {
                         VStack(spacing: 10) {
                             Image(systemName: projects ? "shippingbox" : "tray")
@@ -311,9 +313,10 @@ extension LibraryView {
 			return _selectedAppUUIDs.contains(uuid)
 		}
 		
-		for app in selectedApps {
-			Storage.shared.deleteApp(for: app)
-		}
+		Storage.shared.deleteApps(selectedApps)
+        if projects && !order.isEmpty {
+            order = order.split(separator: ",").filter { !_selectedAppUUIDs.contains(String($0)) }.joined(separator: ",")
+        }
 		
 		_selectedAppUUIDs.removeAll()
 		

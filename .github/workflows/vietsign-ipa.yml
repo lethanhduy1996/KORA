@@ -30,6 +30,30 @@ jobs:
           fi
           xcodebuild -version
           xcodebuild -showsdks
+      - name: Check Bundle ID parsing and scope
+        run: |
+          { echo 'import Foundation'
+            sed -n '/^\/\/ BEGIN KORA BUNDLE RULE$/,/^\/\/ END KORA BUNDLE RULE$/p' Feather/Views/Settings/Certificates/Info/CertificatesInfoView.swift
+            cat <<'SWIFT'
+          private func check(_ id: String?) -> KoraBundleRule? {
+              KoraBundleRule(id, prefixes: ["OLD1234567"], teams: ["NEW1234567"])
+          }
+          precondition(check("OLD1234567.com.test.app")?.pattern == "com.test.app")
+          precondition(check("OLD1234567.com.test.app")?.accepts("com.test.app") == true)
+          precondition(check("OLD1234567.com.test.app")?.accepts("com.test.app2") == false)
+          precondition(check("OLD1234567.com.test.*")?.accepts("com.test.app") == true)
+          precondition(check("OLD1234567.com.test.*")?.accepts("com.test2.app") == false)
+          precondition(check("OLD1234567.*")?.accepts("com.example.app") == true)
+          precondition(check("OLD1234567.*")?.accepts("*") == false)
+          precondition(check("OLD1234567.*")?.accepts("com..app") == false)
+          precondition(check("OLD1234567.com.*.abc") == nil)
+          precondition(check("NEW1234567.com.example.app") == nil)
+          precondition(check(nil) == nil)
+          precondition(KoraBundleRule("NEW1234567.com.example.app", prefixes: [], teams: ["NEW1234567"])?.pattern == "com.example.app")
+          print("12 Bundle ID checks passed")
+          SWIFT
+          } > "$RUNNER_TEMP/KoraBundleTests.swift"
+          swift "$RUNNER_TEMP/KoraBundleTests.swift"
       - name: Validate Vietnamese catalog
         run: |
           python3 - <<'PY'

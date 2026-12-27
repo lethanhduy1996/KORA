@@ -9,6 +9,7 @@ import SwiftUI
 import NimbleViews
 import Zsign
 import Security
+import UIKit
 
 // MARK: - View
 struct CertificatesInfoView: View {
@@ -21,6 +22,7 @@ struct CertificatesInfoView: View {
 	var body: some View {
 		NBNavigationView(cert.nickname ?? "Chứng chỉ", displayMode: .inline) {
 			Form {
+                if let data { KoraBundleCheck(profile: data).id(data.UUID) }
 				KoraCertificateAudit(cert: cert, profile: data)
 					.id(data?.UUID)
 				
@@ -246,4 +248,98 @@ private struct KoraCertificateAudit: View {
 			}
 		}
 	}
+}
+
+// BEGIN KORA BUNDLE RULE
+private struct KoraBundleRule {
+    let pattern: String
+    var wildcard: Bool { pattern.hasSuffix("*") }
+
+    init?(_ identifier: String?, prefixes: [String], teams: [String]) {
+        guard let raw = identifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let dot = raw.firstIndex(of: ".") else { return nil }
+        let prefix = String(raw[..<dot])
+        let known = prefixes.isEmpty ? teams : prefixes
+        guard !prefix.isEmpty, known.contains(prefix) ||
+                (known.isEmpty && prefix.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil)
+        else { return nil }
+        let suffix = String(raw[raw.index(after: dot)...])
+        guard suffix == "*" || Self.valid(suffix) ||
+                (suffix.hasSuffix(".*") && Self.valid(String(suffix.dropLast(2)))) else { return nil }
+        pattern = suffix
+    }
+
+    static func valid(_ id: String) -> Bool {
+        id.range(of: "^[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*$", options: .regularExpression) != nil
+    }
+
+    func accepts(_ id: String) -> Bool {
+        guard Self.valid(id) else { return false }
+        return wildcard ? id.hasPrefix(String(pattern.dropLast())) : id == pattern
+    }
+}
+// END KORA BUNDLE RULE
+
+private struct KoraBundleCheck: View {
+    let profile: Certificate
+    @State private var candidate = ""
+    @State private var copyToken: UUID?
+
+    private var rule: KoraBundleRule? {
+        let rights = profile.Entitlements
+        let raw = (rights?["application-identifier"]?.value as? String)
+            ?? (rights?["com.apple.application-identifier"]?.value as? String)
+        return KoraBundleRule(raw, prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier)
+    }
+
+    var body: some View {
+        Section {
+            if let rule {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(rule.wildcard ? "Mẫu Bundle ID" : "Bundle ID")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: rule.pattern).font(.system(.body, design: .monospaced))
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        UIPasteboard.general.string = rule.pattern
+                        let token = UUID()
+                        copyToken = token
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                            if copyToken == token { copyToken = nil }
+                        }
+                    } label: {
+                        Label(copyToken != nil ? "Đã chép" : (rule.wildcard ? "Chép mẫu" : "Sao chép"),
+                              systemImage: copyToken != nil ? "checkmark" : "doc.on.doc")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 32)
+                    }.buttonStyle(.bordered).fixedSize()
+                }
+                if rule.wildcard {
+                    Text(rule.pattern == "*" ? "Hồ sơ cho phép nhiều Bundle ID. Khi ký, dùng mã cụ thể của ứng dụng." : "Dấu * là phần thay đổi. Hãy dùng Bundle ID cụ thể khi ký.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                DisclosureGroup("Đối chiếu Bundle ID") {
+                    TextField("Dán Bundle ID của ứng dụng", text: $candidate)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    let id = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !id.isEmpty {
+                        if !KoraBundleRule.valid(id) {
+                            Text("Nhập mã cụ thể, ví dụ com.example.app").foregroundStyle(.orange)
+                        } else {
+                            let ok = rule.accepts(id)
+                            Label(ok ? "Khớp Bundle ID của hồ sơ" : "Không khớp Bundle ID của hồ sơ",
+                                  systemImage: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(ok ? .green : .red)
+                        }
+                    }
+                }.font(.subheadline)
+            } else {
+                Label("Không xác định được Bundle ID từ hồ sơ.", systemImage: "questionmark.circle")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
 }

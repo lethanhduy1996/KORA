@@ -17,30 +17,41 @@ import IDeviceSwift
 // MARK: - Class
 class ServerInstaller: Identifiable, ObservableObject {
 	let id = UUID()
-	let port = Int.random(in: 4000...8000)
+	private(set) var port = Int.random(in: 4000...8000)
 	private var _needsShutdown = false
 	
-	var packageUrl: URL?
+	var preferLoopback = false
+    var packageUrl: URL?
 	var app: AppInfoPresentable
 	@ObservedObject var viewModel: InstallerStatusViewModel
 	private var _server: Application?
 
-	init(app: AppInfoPresentable, viewModel: InstallerStatusViewModel) throws {
+	init(app: AppInfoPresentable, viewModel: InstallerStatusViewModel) {
 		self.app = app
 		self.viewModel = viewModel
-		try _setup()
-		try _configureRoutes()
-		try _server?.server.start()
-		_needsShutdown = true
 	}
 	
 	deinit {
 		_shutdownServer()
 	}
 	
-	private func _setup() throws {
-		self._server = try? setupApp(port: port)
-	}
+	func startIfNeeded() throws {
+        guard !_needsShutdown else { return }
+        for attempt in 0..<3 {
+            if attempt > 0 { port = Int.random(in: 4000...8000) }
+            do {
+                _server = try setupApp(port: port)
+                try _configureRoutes()
+                try _server?.server.start()
+                _needsShutdown = true
+                return
+            } catch {
+                _server?.shutdown()
+                _server = nil
+                if attempt == 2 { throw error }
+            }
+        }
+    }
 		
 	private func _configureRoutes() throws {
 		_server?.get("*") { [weak self] req in

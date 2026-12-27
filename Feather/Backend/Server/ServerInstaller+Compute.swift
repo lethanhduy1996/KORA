@@ -64,6 +64,7 @@ extension ServerInstaller {
             URLQueryItem(name: "version", value: app.version ?? ""),
             URLQueryItem(name: "fetchurl", value: payloadEndpoint.absoluteString)
         ]
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return c.url?.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
     }
 

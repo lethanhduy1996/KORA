@@ -24,6 +24,8 @@ extension ServerInstaller {
 	
 	func setupApp(port: Int) throws -> Application {
 		let app = Application(Self.env)
+        var configured = false
+        defer { if !configured { app.shutdown() } }
 		app.threadPool = .init(numberOfThreads: 1)
 		
 		if getServerMethod() != 1 {
@@ -39,7 +41,8 @@ extension ServerInstaller {
 		app.routes.defaultMaxBodySize = "128mb"
 		app.routes.caseInsensitive = false
 		
-		return app
+		configured = true
+        return app
 	}
 	
 	// MARK: Files/IP
@@ -47,7 +50,7 @@ extension ServerInstaller {
 		let localhost = "127.0.0.1"
 		
 		if getServerMethod() == 1 {
-			return !self.getIPFix()
+			return !self.getIPFix() && !preferLoopback
 				? (Self.getLocalAddress() ?? localhost)
 				: localhost
 		} else {
@@ -109,18 +112,25 @@ extension ServerInstaller {
 			var ptr = ifaddr
 			while ptr != nil {
 				let interface = ptr!.pointee
-				let addrFamily = interface.ifa_addr.pointee.sa_family
+				guard let addr = interface.ifa_addr else { ptr = interface.ifa_next; continue }
+                let addrFamily = addr.pointee.sa_family
 				
 				if addrFamily == UInt8(AF_INET) {
 					
 					let name = String(cString: interface.ifa_name)
-					if name == "en0" || name == "pdp_ip0" {
+					if name == "en0" {
 						
 						var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
 						if getnameinfo(interface.ifa_addr, socklen_t(interface.ifa_addr.pointee.sa_len),
 						               &hostname, socklen_t(hostname.count),
 						               nil, socklen_t(0), NI_NUMERICHOST) == 0 {
-							address = String(cString: hostname)
+							let candidate = String(cString: hostname)
+                            let parts = candidate.split(separator: ".").compactMap { Int($0) }
+                            if parts.count == 4 && (parts[0] == 10 ||
+                                (parts[0] == 172 && (16...31).contains(parts[1])) ||
+                                (parts[0] == 192 && parts[1] == 168)) {
+                                address = candidate
+                            }
 						}
 						
 					}

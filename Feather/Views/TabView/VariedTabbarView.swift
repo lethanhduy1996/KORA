@@ -137,6 +137,10 @@ private struct KoraHomeView: View {
     @State private var sources = false
     @State private var path: [URL] = []
     @State private var files: [URL] = []
+    @State private var listing = UUID()
+    @State private var listedFolder: URL?
+    @State private var scanning = false
+    @State private var details: [URL: KoraFileMeta] = [:]
     @State private var search = ""
     @State private var newest = false
     private enum Intake: String, Identifiable {
@@ -329,7 +333,8 @@ private struct KoraHomeView: View {
             ForEach(listed, id: \.self) { url in
                 row(url)
             }
-            if listed.isEmpty {
+            if listed.isEmpty && scanning { ProgressView() }
+            if listed.isEmpty && !scanning {
                 Text(search.isEmpty ? (pickingProject ? "Thư mục này chưa có tệp." : readOnly ? "Thư mục trống." : "Nhấn + để thêm tệp hoặc tạo thư mục.") : "Không tìm thấy tệp.")
                     .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
@@ -338,7 +343,7 @@ private struct KoraHomeView: View {
 
     private func row(_ url: URL) -> some View {
         let folder = url.hasDirectoryPath
-        let metadata = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let metadata = details[url]
         let size = ByteCountFormatter.string(fromByteCount: Int64(metadata?.fileSize ?? 0), countStyle: .file)
         let date = metadata?.contentModificationDate?.formatted(date: .numeric, time: .shortened) ?? ""
         return HStack(spacing: 12) {
@@ -405,25 +410,32 @@ private struct KoraHomeView: View {
         openURL(destination) { ok in if !ok { errorText = "Hãy mở ứng dụng Tệp và chọn KORA." } }
     }
     private func reload() {
-        do {
-            let fm = FileManager.default
-            try fm.createDirectory(at: root.appendingPathComponent("KORA Files", isDirectory: true), withIntermediateDirectories: true)
-            let list = try fm.contentsOfDirectory(at: current, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey], options: readOnly ? [.skipsHiddenFiles] : [])
-            files = list.filter { item in
-                if path.isEmpty && item.lastPathComponent.hasPrefix(".") && item.hasDirectoryPath { return false }
-                if path.isEmpty && ["archives", "certificates", "inbox"].contains(item.lastPathComponent.lowercased()) { return false }
-                return (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
-            }.sorted { lhs, rhs in
-                if lhs.hasDirectoryPath != rhs.hasDirectoryPath { return lhs.hasDirectoryPath }
-                if newest {
-                    let l = try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-                    let r = try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-                    if l != r { return (l ?? .distantPast) > (r ?? .distantPast) }
-                }
-                return lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent) == .orderedAscending
+        let target = current
+        let token = UUID()
+        listing = token
+        if listedFolder != target { files = []; details = [:] }
+        listedFolder = target
+        let rootURL = root
+        let hidden = readOnly
+        let byDate = newest
+        scanning = true
+        Task { @MainActor in
+            defer { if token == listing { scanning = false } }
+            do {
+                let snapshot = try await Task.detached(priority: .userInitiated) {
+                    try KoraFileMeta.scan(target, root: rootURL, readOnly: hidden, newest: byDate)
+                }.value
+                guard token == listing, current == target else { return }
+                details = snapshot.1
+                files = snapshot.0
+                chosen.formIntersection(snapshot.0)
+            } catch {
+                guard token == listing else { return }
+                files = []
+                details = [:]
+                errorText = error.localizedDescription
             }
-            chosen.formIntersection(files)
-        } catch { files = []; errorText = error.localizedDescription }
+        }
     }
     private func saveName() {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1130,5 +1142,36 @@ struct KoraLinkSheet: View {
                 else { message = "Tải không thành công. " + error.localizedDescription; page = source }
             }
         }
+    }
+}
+
+private struct KoraFileMeta: Sendable {
+    let fileSize: Int?
+    let contentModificationDate: Date?
+
+    static func scan(_ folder: URL, root: URL, readOnly: Bool, newest: Bool) throws -> ([URL], [URL: Self]) {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root.appendingPathComponent("KORA Files", isDirectory: true), withIntermediateDirectories: true)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey]
+        let entries = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: readOnly ? [.skipsHiddenFiles] : [])
+        var index: [URL: Self] = [:]
+        for item in entries {
+            if folder == root {
+                let name = item.lastPathComponent.lowercased()
+                if ["archives", "certificates", "inbox"].contains(name) || (item.hasDirectoryPath && name.hasPrefix(".")) { continue }
+            }
+            guard let data = try? item.resourceValues(forKeys: keys), data.isSymbolicLink == false else { continue }
+            index[item] = Self(fileSize: data.fileSize, contentModificationDate: data.contentModificationDate)
+        }
+        let sorted = index.keys.sorted { a, b in
+            if a.hasDirectoryPath != b.hasDirectoryPath { return a.hasDirectoryPath }
+            if newest {
+                let left = index[a]?.contentModificationDate ?? .distantPast
+                let right = index[b]?.contentModificationDate ?? .distantPast
+                if left != right { return left > right }
+            }
+            return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
+        }
+        return (sorted, index)
     }
 }

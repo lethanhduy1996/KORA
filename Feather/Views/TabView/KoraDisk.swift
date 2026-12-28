@@ -63,6 +63,11 @@ enum KoraDisk {
         let b = dest.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         guard !b.starts(with: a), !a.starts(with: b) else { throw Issue("Hãy chọn thư mục khác.") }
         if replace {
+            let sourceID = try source.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+            let destID = try dest.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+            guard let sourceID, let destID, !sourceID.isEqual(destID) else {
+                throw Issue("Không thể ghi đè khi chưa xác định được hai tệp khác nhau.")
+            }
             for url in [source, dest] {
                 let info = try url.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey])
                 guard info.isRegularFile == true, info.isSymbolicLink == false else { throw Issue("Chỉ ghi đè tệp thông thường.") }

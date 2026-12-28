@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import CoreFoundation
 import ZsignC
 import UIKit
 import OSLog
@@ -104,6 +105,24 @@ final class SigningHandler: NSObject {
 		// iOS "26" (19) needs special treatment
 		try await _locateMachosAndFixupArm64eSlice(for: movedAppPath)
 		
+        var audit: KoraSignatureAudit?
+        if _options.signingOption == .default, let cert = appCertificate {
+            guard let profile = CertificateReader(Storage.shared.getFile(.provision, from: cert)).decoded,
+                  let rights = profile.Entitlements else {
+                throw KoraSignatureAudit.Rejection(reason: "Không đọc được hồ sơ cấp phép.")
+            }
+            let now = Date()
+            guard profile.CreationDate <= now, now < profile.ExpirationDate else {
+                throw KoraSignatureAudit.Rejection(reason: "Hồ sơ cấp phép chưa có hiệu lực hoặc đã hết hạn.")
+            }
+            guard let info = NSDictionary(contentsOf: movedAppPath.appendingPathComponent("Info.plist")),
+                  let identifier = info["CFBundleIdentifier"] as? String else {
+                throw KoraSignatureAudit.Rejection(reason: "Ứng dụng thiếu Bundle ID.")
+            }
+            audit = try KoraSignatureAudit(bundle: identifier, allowed: rights.mapValues { $0.value },
+                prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier)
+        }
+
 		if _options.mergeEntitlements && _options.appEntitlementsFile == nil {
 			try await _mergeEntitlements(for: movedAppPath, with: _options)
 		}
@@ -125,6 +144,16 @@ final class SigningHandler: NSObject {
 		}
 		
 		if let error = handler.hadError { throw error }
+        if let audit {
+            guard let info = NSDictionary(contentsOf: movedAppPath.appendingPathComponent("Info.plist")),
+                  let exe = info["CFBundleExecutable"] as? String, !exe.isEmpty,
+                  !exe.contains("/"), exe != ".", exe != "..",
+                  let data = LCGetMachOEntitlements(movedAppPath.appendingPathComponent(exe).path),
+                  let claims = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] else {
+                throw KoraSignatureAudit.Rejection(reason: "Không đọc được quyền trong chữ ký sau khi ký.")
+            }
+            try audit.verify(bundleID: info["CFBundleIdentifier"] as? String, claims: claims)
+        }
         try await self.move()
         try await self.addToDatabase()
 	}
@@ -456,7 +485,7 @@ extension SigningHandler {
 			return 
 		}
 		
-		let ourTeamIdentifier = ourEntitlements.TeamIdentifier[0]
+		guard let ourTeamIdentifier = ourEntitlements.TeamIdentifier.first else { throw SigningFileHandlerError.missingCertifcate }
 		let ourBundleIdentifer = options.appIdentifier ?? _app.identifier
 		
 		var baseDictionary: [String: Any] = (ourEntitlements.Entitlements ?? [:]).mapValues { $0.value }
@@ -575,3 +604,47 @@ enum SigningFileHandlerError: Error, LocalizedError {
 		}
 	}
 }
+
+// BEGIN KORA SIGNATURE AUDIT
+private struct KoraSignatureAudit {
+    struct Rejection: LocalizedError {
+        let reason: String
+        var errorDescription: String? { "KORA đã dừng ký. " + reason }
+    }
+    let bundle: String
+    let appID: String
+    let allowed: [String: Any]
+
+    init(bundle: String, allowed: [String: Any], prefixes: [String], teams: [String]) throws {
+        let raw = (allowed["application-identifier"] as? String) ?? (allowed["com.apple.application-identifier"] as? String)
+        guard let raw, let dot = raw.firstIndex(of: "."), !teams.isEmpty,
+              let rule = KoraBundleRule(raw, prefixes: prefixes, teams: teams) else {
+            throw Rejection(reason: "Không xác minh được App ID trong hồ sơ cấp phép.")
+        }
+        guard bundle == bundle.trimmingCharacters(in: .whitespacesAndNewlines), rule.accepts(bundle) else {
+            throw Rejection(reason: "Bundle ID của ứng dụng không thuộc phạm vi hồ sơ cấp phép.")
+        }
+        self.bundle = bundle
+        self.appID = String(raw[..<dot]) + "." + bundle
+        self.allowed = allowed
+    }
+
+    private static func enabled(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
+    }
+
+    func verify(bundleID: String?, claims: [String: Any]) throws {
+        guard bundleID == bundle, claims["application-identifier"] as? String == appID else {
+            throw Rejection(reason: "App ID trong chữ ký không khớp với ứng dụng và hồ sơ cấp phép.")
+        }
+        if let team = allowed["com.apple.developer.team-identifier"] as? String,
+           claims["com.apple.developer.team-identifier"] as? String != team {
+            throw Rejection(reason: "Team ID trong chữ ký không khớp hồ sơ cấp phép.")
+        }
+        guard !claims.contains(where: { key, value in Self.enabled(value) && !Self.enabled(allowed[key]) }) else {
+            throw Rejection(reason: "Chữ ký yêu cầu quyền bật/tắt ngoài phạm vi hồ sơ cấp phép.")
+        }
+    }
+}
+// END KORA SIGNATURE AUDIT

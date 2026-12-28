@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-ios:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -32,8 +32,9 @@ jobs:
           xcodebuild -showsdks
       - name: Check Bundle ID parsing and scope
         run: |
-          { echo 'import Foundation'
+          { echo 'import Foundation'; echo 'import CoreFoundation'
             sed -n '/^\/\/ BEGIN KORA BUNDLE RULE$/,/^\/\/ END KORA BUNDLE RULE$/p' Feather/Views/Settings/Certificates/Info/CertificatesInfoView.swift
+            sed -n '/^\/\/ BEGIN KORA SIGNATURE AUDIT$/,/^\/\/ END KORA SIGNATURE AUDIT$/p' Feather/Utilities/Handlers/SigningHandler.swift
             cat <<'SWIFT'
           private func check(_ id: String?) -> KoraBundleRule? {
               KoraBundleRule(id, prefixes: ["OLD1234567"], teams: ["NEW1234567"])
@@ -50,7 +51,15 @@ jobs:
           precondition(check("NEW1234567.com.example.app") == nil)
           precondition(check(nil) == nil)
           precondition(KoraBundleRule("NEW1234567.com.example.app", prefixes: [], teams: ["NEW1234567"])?.pattern == "com.example.app")
-          print("12 Bundle ID checks passed")
+          private let profile: [String: Any] = ["application-identifier": "OLD1234567.com.test.*", "demo": true]
+          private let audit = try KoraSignatureAudit(bundle: "com.test.app", allowed: profile, prefixes: ["OLD1234567"], teams: ["NEW1234567"])
+          private let claims: [String: Any] = ["application-identifier": "OLD1234567.com.test.app", "demo": true]
+          try audit.verify(bundleID: "com.test.app", claims: claims)
+          precondition((try? audit.verify(bundleID: "com.other", claims: claims)) == nil)
+          precondition((try? audit.verify(bundleID: "com.test.app", claims: [:])) == nil)
+          precondition((try? audit.verify(bundleID: "com.test.app", claims: claims.merging(["extra": true]) { $1 })) == nil)
+          precondition((try? KoraSignatureAudit(bundle: "com.test2.app", allowed: profile, prefixes: ["OLD1234567"], teams: ["NEW1234567"])) == nil)
+          print("Bundle ID and signature audit tests passed")
           SWIFT
           } > "$RUNNER_TEMP/KoraBundleTests.swift"
           swift "$RUNNER_TEMP/KoraBundleTests.swift"

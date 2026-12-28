@@ -322,21 +322,7 @@ private struct KoraRightsReview: View {
         NavigationStack {
             List {
                 if let report = snapshot {
-                    let keys = Set((report.before ?? [:]).keys).union(report.after.keys).sorted()
-                    Section {
-                        Text(report.before == nil ? "Chỉ có dữ liệu hiện tại của ứng dụng chính." : "Ứng dụng chính · Bản gốc → Sau ký").font(.footnote)
-                        if keys.isEmpty { Text("Không có quyền nào được khai báo.") }
-                        ForEach(keys.filter { match($0) }, id: \.self) { key in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(KoraProfileRights.catalog[key]?.0 ?? key).font(.subheadline.weight(.medium))
-                                if KoraProfileRights.catalog[key] != nil { Text(key).font(.caption).foregroundStyle(.secondary) }
-                                if let before = report.before {
-                                    Text((before[key] ?? "Không có") + " → " + (report.after[key] ?? "Không có") + (report.changed.contains(key) ? " · Đã đổi" : ""))
-                                        .font(.caption).foregroundColor(report.after[key] == nil ? .orange : .secondary)
-                                } else { Text(report.after[key] ?? "").font(.caption) }
-                            }
-                        }
-                    }
+                    rightsSection(report)
                 } else if loaded { Text("Không đọc được quyền từ chữ ký ứng dụng.") }
                 else { ProgressView("Đang đọc…") }
             }
@@ -351,6 +337,37 @@ private struct KoraRightsReview: View {
             }
         }
     }
+    private func rightsSection(_ report: KoraRightsSnapshot) -> some View {
+        var keys = Set<String>(report.after.keys)
+        if let before = report.before { keys.formUnion(before.keys) }
+        let visible: [String] = keys.filter { match($0) }.sorted()
+        let title: String = report.before == nil ? "Chỉ có dữ liệu hiện tại của ứng dụng chính." : "Ứng dụng chính · Bản gốc → Sau ký"
+        return Section {
+            Text(title).font(.footnote)
+            if keys.isEmpty { Text("Không có quyền nào được khai báo.") }
+            ForEach(visible, id: \.self) { key in
+                rightsRow(key, report: report)
+            }
+        }
+    }
+
+    private func rightsRow(_ key: String, report: KoraRightsSnapshot) -> some View {
+        let name: String? = KoraProfileRights.catalog[key]?.0
+        let color: Color = report.after[key] == nil ? Color.orange : Color.secondary
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(name ?? key).font(.subheadline.weight(.medium))
+            if name != nil { Text(key).font(.caption).foregroundStyle(.secondary) }
+            if let before = report.before {
+                let old = before[key] ?? "Không có"
+                let newValue = report.after[key] ?? "Không có"
+                let suffix = report.changed.contains(key) ? " · Đã đổi" : ""
+                Text(verbatim: "\(old) → \(newValue)\(suffix)").font(.caption).foregroundColor(color)
+            } else {
+                Text(report.after[key] ?? "").font(.caption)
+            }
+        }
+    }
+
     private func match(_ key: String) -> Bool {
         query.isEmpty || key.localizedCaseInsensitiveContains(query) || (KoraProfileRights.catalog[key]?.0.localizedCaseInsensitiveContains(query) ?? false)
     }

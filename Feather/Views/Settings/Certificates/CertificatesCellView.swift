@@ -33,6 +33,10 @@ struct CertificatesCellView: View {
 			)
 			
 			_certInfoPill(data: cert)
+            if let date = data?.ExpirationDate, date > Date(), date.timeIntervalSinceNow < 7 * 86400 {
+                Label("Sắp hết hạn · " + date.formatted(date: .numeric, time: .shortened), systemImage: "clock.badge.exclamationmark")
+                    .font(.caption2).foregroundStyle(.orange)
+            }
 		}
 		.frame(minHeight: 62)
 		.contentTransition(.opacity)

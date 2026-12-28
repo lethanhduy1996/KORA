@@ -203,7 +203,7 @@ struct FeatherApp: App {
 				)
 			}
 		} else {
-			if url.pathExtension == "ipa" || url.pathExtension == "tipa" {
+			if ["ipa","tipa"].contains(url.pathExtension.lowercased()) {
 				if FileManager.default.isFileFromFileProvider(at: url) {
 					guard url.startAccessingSecurityScopedResource() else { return }
 					FR.handlePackageFile(url) { _ in }
@@ -378,7 +378,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 			}()
 			let dataCache = try? DataCache(name: "thewonderofyou.Feather.datacache") // disk cache
 			let imageCache = Nuke.ImageCache() // memory cache
-			dataCache?.sizeLimit = 500 * 1024 * 1024
+			KoraImageStore.disk = dataCache
+            KoraImageStore.memory = imageCache
+            dataCache?.sizeLimit = 500 * 1024 * 1024
 			imageCache.costLimit = 100 * 1024 * 1024
 			$0.dataCache = dataCache
 			$0.imageCache = imageCache

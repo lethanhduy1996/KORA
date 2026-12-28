@@ -103,6 +103,12 @@ struct VariedTabbarView: View {
                 .tabItem { Label(KoraTab.settings.title, systemImage: KoraTab.settings.icon) }
                 .tag(KoraTab.settings)
         }
+        .onOpenURL { url in
+            guard url.isFileURL, !["ipa","tipa"].contains(url.pathExtension.lowercased()) else { return }
+            pickingProject = false
+            incoming = KoraFileSelection([url])
+            selection = .home
+        }
         .onChange(of: selection) { tab in if tab != .home { pickingProject = false } }
         .overlay {
             if season == .winter {
@@ -153,6 +159,8 @@ private struct KoraHomeView: View {
     @State private var choosing = false
     @State private var chosen: Set<URL> = []
     @State private var shareItems: [URL] = []
+    @State private var editor: KoraTextFile?
+    @State private var conflict = false
     @State private var sharing = false
     private let root = URL.documentsDirectory
     private func managed(_ url: URL) -> Bool {
@@ -199,7 +207,7 @@ private struct KoraHomeView: View {
                         Spacer()
                         Text(source.lastPathComponent).lineLimit(1).font(.caption)
                         Spacer()
-                        Button(copying ? "Dán" : "Chuyển đến đây") { paste(source) }
+                        Button(copying ? "Dán" : "Chuyển đến đây") { paste(source) }.disabled(busy)
                     }.padding(.horizontal)
                 }
                 fileList
@@ -219,6 +227,16 @@ private struct KoraHomeView: View {
                 receive(batch.urls, selectionBatch: batch)
             }
             .quickLookPreview($preview)
+            .sheet(item: $editor) { item in KoraTextEditor(file: item.url) { reload() } }
+            .confirmationDialog("Đã có mục cùng tên", isPresented: $conflict, titleVisibility: .visible) {
+                if let source = moving {
+                    Button("Giữ cả hai") { paste(source, duplicate: true) }
+                    if !source.hasDirectoryPath && current.standardizedFileURL != source.deletingLastPathComponent().standardizedFileURL {
+                        Button("Ghi đè tệp đích", role: .destructive) { paste(source, replace: true) }
+                    }
+                    Button("Bỏ qua", role: .cancel) { moving = nil }
+                }
+            }
             .sheet(item: $inspection) { item in
                 KoraInspectionView(url: item.url) { folder in
                     path.append(folder)
@@ -283,6 +301,7 @@ private struct KoraHomeView: View {
             if readOnly || pickingProject {
                 EmptyView()
             } else if choosing {
+                Button { compress(Array(chosen)) } label: { Label("Nén ZIP", systemImage: "archivebox") }.disabled(chosen.isEmpty || busy)
                 Button { shareItems = Array(chosen); sharing = true } label: { Label("Chia sẻ", systemImage: "square.and.arrow.up") }.disabled(chosen.isEmpty)
             } else {
                 if !path.isEmpty { Button("Chọn") { choosing = true } }
@@ -306,10 +325,11 @@ private struct KoraHomeView: View {
     private var fileList: some View {
         List {
             if choosing && !path.isEmpty { Button("Xong") { choosing = false; chosen.removeAll() } }
-            ForEach(visible, id: \.self) { url in
+            let listed = visible
+            ForEach(listed, id: \.self) { url in
                 row(url)
             }
-            if visible.isEmpty {
+            if listed.isEmpty {
                 Text(search.isEmpty ? (pickingProject ? "Thư mục này chưa có tệp." : readOnly ? "Thư mục trống." : "Nhấn + để thêm tệp hoặc tạo thư mục.") : "Không tìm thấy tệp.")
                     .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
@@ -368,6 +388,10 @@ private struct KoraHomeView: View {
         if package(url) && !url.hasDirectoryPath {
             Button("Nhập để ký", systemImage: "signature") { prepare(url) }.disabled(busy)
         }
+        if !url.hasDirectoryPath && KoraTextFile.editable(url) {
+            Button("Sửa văn bản", systemImage: "square.and.pencil") { editor = KoraTextFile(url: url) }
+        }
+        Button("Nén ZIP", systemImage: "archivebox") { compress([url]) }.disabled(busy)
         Button("Đổi tên", systemImage: "pencil") { rename = url; name = url.lastPathComponent; editPrompt = true }
         Button("Di chuyển", systemImage: "folder") { copying = false; moving = url }
         Button("Sao chép", systemImage: "doc.on.doc") { copying = true; moving = url }
@@ -411,14 +435,37 @@ private struct KoraHomeView: View {
             reload()
         } catch { errorText = error.localizedDescription }
     }
-    private func paste(_ source: URL) {
-        guard !current.standardizedFileURL.pathComponents.starts(with: source.standardizedFileURL.pathComponents) else { errorText = "Hãy chọn thư mục khác."; return }
+    private func compress(_ items: [URL]) {
+        guard !busy, !readOnly else { return }
+        busy = true
+        let target = current
+        Task {
+            defer { busy = false; reload() }
+            do {
+                let file = try await Task.detached(priority: .userInitiated) { try KoraDisk.compress(items, into: target) }.value
+                if current == target { reset(); inspection = KoraInspection(url: file) }
+            } catch { errorText = error.localizedDescription }
+        }
+    }
+    private func paste(_ source: URL, duplicate: Bool = false, replace: Bool = false) {
+        guard !busy, !readOnly else { return }
         let dest = current.appendingPathComponent(source.lastPathComponent)
-        do {
-            if copying { try FileManager.default.copyItem(at: source, to: dest) }
-            else { try FileManager.default.moveItem(at: source, to: dest) }
-            moving = nil; reload()
-        } catch { errorText = error.localizedDescription }
+        if !duplicate && !replace && FileManager.default.fileExists(atPath: dest.path) {
+            conflict = true
+            return
+        }
+        busy = true
+        let copy = copying
+        Task {
+            defer { busy = false; reload() }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    let output = duplicate ? try KoraDisk.unused(dest) : dest
+                    try KoraDisk.paste(source, to: output, copy: copy, replace: replace)
+                }.value
+                moving = nil
+            } catch { errorText = error.localizedDescription }
+        }
     }
 
     private func receive(_ urls: [URL], selectionBatch: KoraFileSelection? = nil) {

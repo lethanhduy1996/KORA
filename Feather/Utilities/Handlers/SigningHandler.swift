@@ -65,6 +65,7 @@ final class SigningHandler: NSObject {
 			throw SigningFileHandlerError.infoPlistNotFound
 		}
 		
+        let baseline = KoraRightsSnapshot.read(movedAppPath)
 		if
 			let identifier = _options.appIdentifier,
 			let oldIdentifier = infoDictionary["CFBundleIdentifier"] as? String,
@@ -105,6 +106,7 @@ final class SigningHandler: NSObject {
 		// iOS "26" (19) needs special treatment
 		try await _locateMachosAndFixupArm64eSlice(for: movedAppPath)
 		
+        var summary: KoraRightsSnapshot?
         var audit: KoraSignatureAudit?
         var originalClaims = [String: Any]()
         if _options.signingOption == .default, let cert = appCertificate {
@@ -120,12 +122,7 @@ final class SigningHandler: NSObject {
                   let identifier = info["CFBundleIdentifier"] as? String else {
                 throw KoraSignatureAudit.Rejection(reason: "Ứng dụng thiếu Bundle ID.")
             }
-            if let executable = info["CFBundleExecutable"] as? String, !executable.isEmpty,
-               !executable.contains("/"), executable != ".", executable != "..",
-               let data = LCGetMachOEntitlements(movedAppPath.appendingPathComponent(executable).path),
-               let parsed = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] {
-                originalClaims = parsed
-            }
+            originalClaims = baseline ?? [:]
             audit = try KoraSignatureAudit(bundle: identifier, allowed: rights.mapValues { $0.value },
                 prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier)
         }
@@ -159,9 +156,13 @@ final class SigningHandler: NSObject {
                   let claims = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] else {
                 throw KoraSignatureAudit.Rejection(reason: "Không đọc được quyền trong chữ ký sau khi ký.")
             }
+            summary = KoraRightsSnapshot(before: baseline, after: claims)
             try audit.verify(bundleID: info["CFBundleIdentifier"] as? String, claims: claims, original: originalClaims)
         }
         try await self.move()
+        if let summary, let folder = try? await _directory() {
+            try? JSONEncoder().encode(summary).write(to: folder.appendingPathComponent(".kora-rights.json"), options: .atomic)
+        }
         try await self.addToDatabase()
 	}
 	
@@ -662,3 +663,39 @@ private struct KoraSignatureAudit {
     }
 }
 // END KORA SIGNATURE AUDIT
+
+
+struct KoraRightsSnapshot: Codable {
+    let before: [String: String]?
+    let after: [String: String]
+    let changed: [String]
+
+    static func read(_ root: URL) -> [String: Any]? {
+        guard let info = NSDictionary(contentsOf: root.appendingPathComponent("Info.plist")),
+              let exe = info["CFBundleExecutable"] as? String, !exe.isEmpty,
+              !exe.contains("/"), exe != ".", exe != ".." else { return nil }
+        let file = root.appendingPathComponent(exe)
+        guard (try? file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+              let data = LCGetMachOEntitlements(file.path) else { return nil }
+        return (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any]
+    }
+    private static func describe(_ value: Any) -> String {
+        if let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() { return n.boolValue ? "Bật" : "Tắt" }
+        if let array = value as? [Any] { return "\(array.count) mục" }
+        return "Có"
+    }
+    init(before original: [String: Any]?, after final: [String: Any]) {
+        before = original?.mapValues(Self.describe)
+        after = final.mapValues(Self.describe)
+        changed = final.keys.filter { key in
+            guard let old = original?[key] as? NSObject, let current = final[key] else { return false }
+            return !old.isEqual(current)
+        }.sorted()
+    }
+    static func load(_ root: URL, signed: Bool) -> Self? {
+        let path = root.deletingLastPathComponent().appendingPathComponent(".kora-rights.json")
+        if signed, let data = try? Data(contentsOf: path), let saved = try? JSONDecoder().decode(Self.self, from: data) { return saved }
+        guard let rights = read(root) else { return nil }
+        return Self(before: nil, after: rights)
+    }
+}

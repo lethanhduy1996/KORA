@@ -99,8 +99,13 @@ struct CertificatesInfoEntitlementView: View {
                 Text("Hồ sơ quy định phạm vi được phép khi ký. Ứng dụng có thể dùng ít quyền hơn và vẫn cần người dùng cấp quyền trên iOS.")
             }
             if !present.isEmpty {
-                Section("Khai báo trong hồ sơ · \(present.count)") {
-                    ForEach(present, id: \.self) { key in entry(key) }
+                ForEach(["Dữ liệu và đồng bộ", "Dịch vụ hệ thống", "Quyền khác"], id: \.self) { title in
+                    let keys = present.filter { category($0) == title }
+                    if !keys.isEmpty {
+                        Section(title + " · \(keys.count)") {
+                            ForEach(keys, id: \.self) { key in entry(key) }
+                        }
+                    }
                 }
             }
             if !identifiers.isEmpty {
@@ -123,6 +128,11 @@ struct CertificatesInfoEntitlementView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "Tìm tên quyền hoặc mã gốc")
         .autocorrectionDisabled()
+    }
+
+    private func category(_ key: String) -> String {
+        if ["icloud", "ubiquity", "keychain", "application-groups"].contains(where: { key.contains($0) }) { return "Dữ liệu và đồng bộ" }
+        return KoraProfileRights.catalog[key] == nil ? "Quyền khác" : "Dịch vụ hệ thống"
     }
 
     private func entry(_ key: String) -> some View {

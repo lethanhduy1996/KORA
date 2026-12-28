@@ -8,6 +8,15 @@
 	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
+        <dict>
+            <key>CFBundleTypeName</key><string>KORA Files</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array>
+                <string>public.zip-archive</string><string>public.plain-text</string>
+                <string>public.json</string><string>com.apple.property-list</string>
+            </array>
+        </dict>
 		<dict>
 			<key>CFBundleTypeIconFile</key>
 			<string>feather_extension</string>

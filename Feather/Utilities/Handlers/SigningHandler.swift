@@ -106,6 +106,7 @@ final class SigningHandler: NSObject {
 		try await _locateMachosAndFixupArm64eSlice(for: movedAppPath)
 		
         var audit: KoraSignatureAudit?
+        var originalClaims = [String: Any]()
         if _options.signingOption == .default, let cert = appCertificate {
             guard let profile = CertificateReader(Storage.shared.getFile(.provision, from: cert)).decoded,
                   let rights = profile.Entitlements else {
@@ -118,6 +119,12 @@ final class SigningHandler: NSObject {
             guard let info = NSDictionary(contentsOf: movedAppPath.appendingPathComponent("Info.plist")),
                   let identifier = info["CFBundleIdentifier"] as? String else {
                 throw KoraSignatureAudit.Rejection(reason: "Ứng dụng thiếu Bundle ID.")
+            }
+            if let executable = info["CFBundleExecutable"] as? String, !executable.isEmpty,
+               !executable.contains("/"), executable != ".", executable != "..",
+               let data = LCGetMachOEntitlements(movedAppPath.appendingPathComponent(executable).path),
+               let parsed = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] {
+                originalClaims = parsed
             }
             audit = try KoraSignatureAudit(bundle: identifier, allowed: rights.mapValues { $0.value },
                 prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier)
@@ -152,7 +159,7 @@ final class SigningHandler: NSObject {
                   let claims = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] else {
                 throw KoraSignatureAudit.Rejection(reason: "Không đọc được quyền trong chữ ký sau khi ký.")
             }
-            try audit.verify(bundleID: info["CFBundleIdentifier"] as? String, claims: claims)
+            try audit.verify(bundleID: info["CFBundleIdentifier"] as? String, claims: claims, original: originalClaims)
         }
         try await self.move()
         try await self.addToDatabase()
@@ -634,13 +641,20 @@ private struct KoraSignatureAudit {
         return number.boolValue
     }
 
-    func verify(bundleID: String?, claims: [String: Any]) throws {
+    func verify(bundleID: String?, claims: [String: Any], original: [String: Any] = [:]) throws {
         guard bundleID == bundle, claims["application-identifier"] as? String == appID else {
             throw Rejection(reason: "App ID trong chữ ký không khớp với ứng dụng và hồ sơ cấp phép.")
         }
         if let team = allowed["com.apple.developer.team-identifier"] as? String,
            claims["com.apple.developer.team-identifier"] as? String != team {
             throw Rejection(reason: "Team ID trong chữ ký không khớp hồ sơ cấp phép.")
+        }
+        let lost = original.compactMap { key, value -> String? in
+            guard Self.enabled(value), Self.enabled(allowed[key]), !Self.enabled(claims[key]) else { return nil }
+            return key
+        }.sorted()
+        if !lost.isEmpty {
+            throw Rejection(reason: "Bản ký lại thiếu quyền hợp lệ của ứng dụng gốc: " + lost.prefix(5).joined(separator: ", "))
         }
         guard !claims.contains(where: { key, value in Self.enabled(value) && !Self.enabled(allowed[key]) }) else {
             throw Rejection(reason: "Chữ ký yêu cầu quyền bật/tắt ngoài phạm vi hồ sơ cấp phép.")

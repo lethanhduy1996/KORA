@@ -59,6 +59,10 @@ jobs:
           precondition((try? audit.verify(bundleID: "com.test.app", claims: [:])) == nil)
           precondition((try? audit.verify(bundleID: "com.test.app", claims: claims.merging(["extra": true]) { $1 })) == nil)
           precondition((try? KoraSignatureAudit(bundle: "com.test2.app", allowed: profile, prefixes: ["OLD1234567"], teams: ["NEW1234567"])) == nil)
+          private let minimal = ["application-identifier": "OLD1234567.com.test.app"]
+          try audit.verify(bundleID: "com.test.app", claims: claims, original: claims)
+          try audit.verify(bundleID: "com.test.app", claims: minimal, original: ["other": true, "demo": false])
+          precondition((try? audit.verify(bundleID: "com.test.app", claims: minimal, original: ["demo": true])) == nil)
           print("Bundle ID and signature audit tests passed")
           SWIFT
           } > "$RUNNER_TEMP/KoraBundleTests.swift"

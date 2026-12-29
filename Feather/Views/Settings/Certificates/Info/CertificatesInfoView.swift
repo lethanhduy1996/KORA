@@ -276,7 +276,17 @@ struct KoraBundleRule {
     }
 
     static func valid(_ id: String) -> Bool {
-        id.range(of: "^[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*$", options: .regularExpression) != nil
+        id.range(of: "^[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*\\z", options: .regularExpression) != nil
+    }
+
+    func suggestedID(for requested: String) -> String? {
+        if accepts(requested) { return requested }
+        if !wildcard { return pattern }
+        let clean = requested.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.valid(clean) else { return nil }
+        if accepts(clean) { return clean }
+        let candidate = String(pattern.dropLast()) + clean
+        return accepts(candidate) ? candidate : nil
     }
 
     func accepts(_ id: String) -> Bool {

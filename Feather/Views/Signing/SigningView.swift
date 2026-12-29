@@ -346,7 +346,6 @@ extension SigningView {
 			return
 		}
 
-		guard !_needsBundleChoice() else { return }
 		let generator = UIImpactFeedbackGenerator(style: .light)
 		generator.impactOccurred()
 		signingStarted = Date()

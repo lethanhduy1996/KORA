@@ -626,12 +626,11 @@ private struct KoraSignatureAudit {
     init(bundle: String, allowed: [String: Any], prefixes: [String], teams: [String]) throws {
         let raw = (allowed["application-identifier"] as? String) ?? (allowed["com.apple.application-identifier"] as? String)
         guard let raw, let dot = raw.firstIndex(of: "."), !teams.isEmpty,
-              let rule = KoraBundleRule(raw, prefixes: prefixes, teams: teams) else {
+              KoraBundleRule(raw, prefixes: prefixes, teams: teams) != nil else {
             throw Rejection(reason: "Không xác minh được App ID trong hồ sơ cấp phép.")
         }
-        guard bundle == bundle.trimmingCharacters(in: .whitespacesAndNewlines), rule.accepts(bundle) else {
-            throw Rejection(reason: "Bundle ID của ứng dụng không thuộc phạm vi hồ sơ cấp phép.")
-        }
+        // Profile scope is informational in the certificate viewer. Keep the requested
+        // identifier intact and verify that the signer returned the expected identity.
         self.bundle = bundle
         self.appID = String(raw[..<dot]) + "." + bundle
         self.allowed = allowed

@@ -307,33 +307,7 @@ extension SigningView {
 
 // MARK: - Extension: View (import)
 extension SigningView {
-	private func _needsBundleChoice() -> Bool {
-        guard _temporaryOptions.signingOption == .default, let cert = _selectedCert(),
-              let profile = CertificateReader(Storage.shared.getFile(.provision, from: cert)).decoded,
-              let rights = profile.Entitlements else { return false }
-        let raw = (rights["application-identifier"]?.value as? String)
-            ?? (rights["com.apple.application-identifier"]?.value as? String)
-        let current = _temporaryOptions.appIdentifier ?? app.identifier ?? ""
-        guard let rule = KoraBundleRule(raw, prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier),
-              !rule.accepts(current) else { return false }
-        guard let proposed = rule.suggestedID(for: current) else {
-            UIAlertController.showAlertWithOk(title: "Kiểm tra định danh",
-                message: "Hãy nhập Bundle ID hợp lệ theo mẫu \(rule.pattern) hoặc chọn hồ sơ khác.", isCancel: true)
-            return true
-        }
-        let apply = UIAlertAction(title: "Đổi và ký", style: .default) { _ in
-            guard _selectedCert() == cert else { return }
-            _temporaryOptions.appIdentifier = proposed
-            _start()
-        }
-        let cancel = UIAlertAction(title: "Quay lại", style: .cancel)
-        UIAlertController.showAlert(title: "Đổi Bundle ID để ký?",
-            message: "\(current)\n→ \(proposed)\n\nChỉ đổi trên bản ký. Khi cài, ứng dụng có thể thay thế ứng dụng cùng ID hoặc không dùng được dữ liệu cũ. Để giữ ID gốc, hãy chọn hồ sơ phù hợp.",
-            actions: [cancel, apply])
-        return true
-    }
-
-    private func _start() {
+	private func _start() {
 		guard !_isSigning, !showSigningSuccess else { return }
 		guard
 			_selectedCert() != nil || _temporaryOptions.signingOption != .default

@@ -336,7 +336,7 @@ extension SigningView {
                 let ok = UIAlertAction(title: .localized("Dismiss"), style: .cancel)
 				
 				UIAlertController.showAlert(
-					title: "Lỗi",
+					title: error is KoraExportNotice ? "Đã xuất IPA · Cần ký lại" : "Lỗi",
 					message: error.localizedDescription,
 					actions: [ok]
 				)

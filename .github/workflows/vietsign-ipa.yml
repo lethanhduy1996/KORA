@@ -62,8 +62,14 @@ jobs:
           for scope in ["OLD1234567.com.test.*", "OLD1234567.com.test.app", "OLD1234567.*"] {
               let request = try KoraSignatureAudit(bundle: sourceID, allowed: ["application-identifier": scope], prefixes: ["OLD1234567"], teams: ["NEW1234567"])
               precondition(request.bundle == sourceID)
-              precondition((try? request.verify(bundleID: sourceID, claims: ["application-identifier": "OLD1234567.wrong"])) == nil)
+              precondition(request.needsExport(["application-identifier": "OLD1234567.wrong"]))
+              precondition(request.needsExport(["application-identifier": "OLD1234567." + sourceID]) == (scope != "OLD1234567.*"))
           }
+          precondition(audit.compatibleID == "OLD1234567.com.test.app")
+          precondition(!audit.needsExport(claims))
+          private let aliasClaims = ["com.apple.application-identifier": "OLD1234567.com.test.app"]
+          try audit.verify(bundleID: "com.test.app", claims: aliasClaims)
+          precondition(!audit.needsExport(aliasClaims))
           private let minimal = ["application-identifier": "OLD1234567.com.test.app"]
           try audit.verify(bundleID: "com.test.app", claims: claims, original: claims)
           try audit.verify(bundleID: "com.test.app", claims: minimal, original: ["other": true, "demo": false])
@@ -101,8 +107,8 @@ jobs:
               info = plistlib.loads(z.read(infos[0]))
               assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
               assert info["CFBundleDisplayName"] == "KORA", info
-              assert info["CFBundleShortVersionString"] == "3.0.2", info
-              assert str(info["CFBundleVersion"]) == "302", info
+              assert info["CFBundleShortVersionString"] == "3.0.3", info
+              assert str(info["CFBundleVersion"]) == "303", info
               assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
               assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)

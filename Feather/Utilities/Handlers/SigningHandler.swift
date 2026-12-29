@@ -128,7 +128,7 @@ final class SigningHandler: NSObject {
         }
 
 		if _options.mergeEntitlements && _options.appEntitlementsFile == nil {
-			try await _mergeEntitlements(for: movedAppPath, with: _options)
+			try await _mergeEntitlements(for: movedAppPath, with: _options, audit: audit)
 		}
 		
 		let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
@@ -158,6 +158,14 @@ final class SigningHandler: NSObject {
             }
             summary = KoraRightsSnapshot(before: baseline, after: claims)
             try audit.verify(bundleID: info["CFBundleIdentifier"] as? String, claims: claims, original: originalClaims)
+            if audit.needsExport(claims), let signed = KoraSignatureAudit.signedID(claims) {
+                let folder = URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true)
+                try _fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+                let output = try KoraDisk.compress([movedAppPath], into: folder, project: true)
+                try? _fileManager.removeItem(at: _uniqueWorkDir)
+                throw KoraExportNotice(file: output.lastPathComponent, requested: audit.bundle,
+                                       signed: signed, scope: audit.rule.pattern)
+            }
         }
         try await self.move()
         if let summary, let folder = try? await _directory() {
@@ -470,7 +478,7 @@ extension SigningHandler {
 	}
 	
 	// shit ass code
-	private func _mergeEntitlements(for app: URL, with options: Options) async throws {
+	private func _mergeEntitlements(for app: URL, with options: Options, audit: KoraSignatureAudit?) async throws {
 		guard let appBinPath = Bundle(url: app)?.executableURL else {
 			throw SigningFileHandlerError.appNotFound
 		}
@@ -494,7 +502,7 @@ extension SigningHandler {
 		}
 		
 		guard let ourTeamIdentifier = ourEntitlements.TeamIdentifier.first else { throw SigningFileHandlerError.missingCertifcate }
-		let ourBundleIdentifer = options.appIdentifier ?? _app.identifier
+		let ourBundleIdentifer = audit?.bundle ?? options.appIdentifier ?? _app.identifier
 		
 		var baseDictionary: [String: Any] = (ourEntitlements.Entitlements ?? [:]).mapValues { $0.value }
 		let additionsDictionary: [String: Any] = binaryEntitlementsDict
@@ -528,7 +536,12 @@ extension SigningHandler {
 					return
 				}
 
-				result[key] = replaceWildcards(
+				if key == "application-identifier" || key == "com.apple.application-identifier" {
+                    if let resolved = audit?.compatibleID { result[key] = resolved }
+                    else { result[key] = value }
+                    return
+                }
+                result[key] = replaceWildcards(
 					in: value,
 					with: ourBundleIdentifer
 				)
@@ -614,7 +627,26 @@ enum SigningFileHandlerError: Error, LocalizedError {
 }
 
 // BEGIN KORA SIGNATURE AUDIT
+struct KoraExportNotice: LocalizedError {
+    let file: String
+    let requested: String
+    let signed: String
+    let scope: String
+    var errorDescription: String? {
+        "Đã lưu \(file) trong Tệp KORA.\nBundle ID: \(requested)\nApp ID đã ký: \(signed)\nHồ sơ: \(scope)\n\niOS có thể từ chối cài. Chọn hồ sơ phù hợp để ký lại. Bản gốc vẫn được giữ."
+    }
+}
+
 private struct KoraSignatureAudit {
+    let rule: KoraBundleRule
+    static func signedID(_ claims: [String: Any]) -> String? {
+        (claims["application-identifier"] as? String) ?? (claims["com.apple.application-identifier"] as? String)
+    }
+    var compatibleID: String? { rule.accepts(bundle) ? appID : nil }
+    func needsExport(_ claims: [String: Any]) -> Bool {
+        guard let id = Self.signedID(claims), !id.isEmpty else { return false }
+        return compatibleID != id
+    }
     struct Rejection: LocalizedError {
         let reason: String
         var errorDescription: String? { "KORA đã dừng ký. " + reason }
@@ -626,11 +658,12 @@ private struct KoraSignatureAudit {
     init(bundle: String, allowed: [String: Any], prefixes: [String], teams: [String]) throws {
         let raw = (allowed["application-identifier"] as? String) ?? (allowed["com.apple.application-identifier"] as? String)
         guard let raw, let dot = raw.firstIndex(of: "."), !teams.isEmpty,
-              KoraBundleRule(raw, prefixes: prefixes, teams: teams) != nil else {
+              let rule = KoraBundleRule(raw, prefixes: prefixes, teams: teams) else {
             throw Rejection(reason: "Không xác minh được App ID trong hồ sơ cấp phép.")
         }
         // Profile scope is informational in the certificate viewer. Keep the requested
         // identifier intact and verify that the signer returned the expected identity.
+        self.rule = rule
         self.bundle = bundle
         self.appID = String(raw[..<dot]) + "." + bundle
         self.allowed = allowed
@@ -642,8 +675,8 @@ private struct KoraSignatureAudit {
     }
 
     func verify(bundleID: String?, claims: [String: Any], original: [String: Any] = [:]) throws {
-        guard bundleID == bundle, claims["application-identifier"] as? String == appID else {
-            throw Rejection(reason: "App ID trong chữ ký không khớp với ứng dụng và hồ sơ cấp phép.")
+        guard bundleID == bundle, let actual = Self.signedID(claims), !actual.isEmpty else {
+            throw Rejection(reason: "Định danh ứng dụng đã thay đổi hoặc chữ ký thiếu App ID.")
         }
         if let team = allowed["com.apple.developer.team-identifier"] as? String,
            claims["com.apple.developer.team-identifier"] as? String != team {

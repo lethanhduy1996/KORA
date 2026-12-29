@@ -3,7 +3,7 @@ name: KORA IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [build/kora-303-macos-latest]
 
 permissions:
   contents: read
@@ -13,8 +13,64 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-ids:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check Bundle ID parsing and scope
+        run: |
+          { echo 'import Foundation'; echo 'import CoreFoundation'
+            sed -n '/^\/\/ BEGIN KORA BUNDLE RULE$/,/^\/\/ END KORA BUNDLE RULE$/p' Feather/Views/Settings/Certificates/Info/CertificatesInfoView.swift
+            sed -n '/^\/\/ BEGIN KORA SIGNATURE AUDIT$/,/^\/\/ END KORA SIGNATURE AUDIT$/p' Feather/Utilities/Handlers/SigningHandler.swift
+            cat <<'SWIFT'
+          private func check(_ id: String?) -> KoraBundleRule? {
+              KoraBundleRule(id, prefixes: ["OLD1234567"], teams: ["NEW1234567"])
+          }
+          precondition(check("OLD1234567.com.test.app")?.pattern == "com.test.app")
+          precondition(check("OLD1234567.com.test.app")?.accepts("com.test.app") == true)
+          precondition(check("OLD1234567.com.test.app")?.accepts("com.test.app2") == false)
+          precondition(check("OLD1234567.com.test.*")?.accepts("com.test.app") == true)
+          precondition(check("OLD1234567.com.test.*")?.accepts("com.test2.app") == false)
+          precondition(check("OLD1234567.*")?.accepts("com.example.app") == true)
+          precondition(check("OLD1234567.*")?.accepts("*") == false)
+          precondition(check("OLD1234567.*")?.accepts("com..app") == false)
+          precondition(check("OLD1234567.com.*.abc") == nil)
+          precondition(check("NEW1234567.com.example.app") == nil)
+          private let sourceID = "net.hupvoi.amlich"
+          precondition(check(nil) == nil)
+          precondition(KoraBundleRule("NEW1234567.com.example.app", prefixes: [], teams: ["NEW1234567"])?.pattern == "com.example.app")
+          private let profile: [String: Any] = ["application-identifier": "OLD1234567.com.test.*", "demo": true]
+          private let audit = try KoraSignatureAudit(bundle: "com.test.app", allowed: profile, prefixes: ["OLD1234567"], teams: ["NEW1234567"])
+          private let claims: [String: Any] = ["application-identifier": "OLD1234567.com.test.app", "demo": true]
+          try audit.verify(bundleID: "com.test.app", claims: claims)
+          precondition((try? audit.verify(bundleID: "com.other", claims: claims)) == nil)
+          precondition((try? audit.verify(bundleID: "com.test.app", claims: [:])) == nil)
+          precondition((try? audit.verify(bundleID: "com.test.app", claims: claims.merging(["extra": true]) { $1 })) == nil)
+          for scope in ["OLD1234567.com.test.*", "OLD1234567.com.test.app", "OLD1234567.*"] {
+              let request = try KoraSignatureAudit(bundle: sourceID, allowed: ["application-identifier": scope], prefixes: ["OLD1234567"], teams: ["NEW1234567"])
+              precondition(request.bundle == sourceID)
+              precondition(request.needsExport(["application-identifier": "OLD1234567.wrong"]))
+              precondition(request.needsExport(["application-identifier": "OLD1234567." + sourceID]) == (scope != "OLD1234567.*"))
+          }
+          precondition(audit.compatibleID == "OLD1234567.com.test.app")
+          precondition(!audit.needsExport(claims))
+          private let aliasClaims = ["com.apple.application-identifier": "OLD1234567.com.test.app"]
+          try audit.verify(bundleID: "com.test.app", claims: aliasClaims)
+          precondition(!audit.needsExport(aliasClaims))
+          private let minimal = ["application-identifier": "OLD1234567.com.test.app"]
+          try audit.verify(bundleID: "com.test.app", claims: claims, original: claims)
+          try audit.verify(bundleID: "com.test.app", claims: minimal, original: ["other": true, "demo": false])
+          precondition((try? audit.verify(bundleID: "com.test.app", claims: minimal, original: ["demo": true])) == nil)
+          print("Bundle ID and signature audit tests passed")
+          SWIFT
+          } > "$RUNNER_TEMP/KoraBundleTests.swift"
+          swift "$RUNNER_TEMP/KoraBundleTests.swift"
+
   build-ios:
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - name: Checkout

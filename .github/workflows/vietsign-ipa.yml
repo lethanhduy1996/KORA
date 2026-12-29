@@ -3,7 +3,7 @@ name: KORA IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [build/kora-303-macos-15-intel]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-ios:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - name: Checkout

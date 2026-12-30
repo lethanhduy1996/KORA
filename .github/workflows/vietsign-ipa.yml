@@ -3,7 +3,7 @@ name: KORA IPA
 on:
   workflow_dispatch:
   push:
-    branches: [build/kora-26-unpack-2bca96c]
+    branches: [build/kora-upload-300-1230]
 
 permissions:
   contents: read
@@ -14,13 +14,28 @@ concurrency:
 
 jobs:
   build-ios:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           submodules: recursive
+      - name: Confirm uploaded files against archive
+        run: |
+          python3 - <<'PY'
+          import hashlib,subprocess
+          files = {}
+          for line in subprocess.check_output(['git','ls-files','-s','-z']).decode().split('\0'):
+              if not line: continue
+              meta,path = line.split('\t',1)
+              mode,sha,_ = meta.split()
+              if mode != '160000' and path != '.github/workflows/vietsign-ipa.yml': files[path] = sha
+          data = '\n'.join(files[p]+' '+p for p in sorted(files))
+          actual = hashlib.sha256(data.encode()).hexdigest()
+          print(len(files),actual)
+          assert actual == 'c7b94920bb1c57adcb38a286daa1b9ccf15935b7a879c32e0a8373a1620909c7', 'Files differ from supplied ZIP'
+          PY
       - name: Select Xcode
         run: |
           if [ -d /Applications/Xcode_26.3.app ]; then
@@ -83,7 +98,7 @@ jobs:
               info = plistlib.loads(z.read(infos[0]))
               assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
               assert info["CFBundleDisplayName"] == "KORA", info
-              assert info["CFBundleShortVersionString"] == "2.0.5", info
+              assert info["CFBundleShortVersionString"] == "3.0.0", info
               assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
               assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)

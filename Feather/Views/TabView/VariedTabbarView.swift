@@ -47,9 +47,10 @@ struct KoraBanner: View {
 }
 
 private enum KoraTab: Hashable, CaseIterable {
-    case projects, library, home, settings
+    case overview, projects, library, home, settings
     var title: String {
         switch self {
+        case .overview: return "Tổng quan"
         case .home: return "Tệp"
         case .library: return "Ứng dụng"
         case .projects: return "Dự án"
@@ -58,6 +59,7 @@ private enum KoraTab: Hashable, CaseIterable {
     }
     var icon: String {
         switch self {
+        case .overview: return "square.grid.2x2.fill"
         case .home: return "folder"
         case .library: return "tray"
         case .projects: return "shippingbox"
@@ -80,12 +82,15 @@ final class KoraFileSelection: Identifiable {
 struct VariedTabbarView: View {
     @AppStorage("Kora.season") private var season = KoraSeason.winter
     @Environment(\.colorScheme) private var scheme
-    @State private var selection: KoraTab = .projects
+    @State private var selection: KoraTab = .overview
     @State private var pickingProject = false
     @State private var incoming: KoraFileSelection?
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
     var body: some View {
         TabView(selection: $selection) {
+            KoraDashboardView()
+                .tabItem { Label(KoraTab.overview.title, systemImage: KoraTab.overview.icon) }
+                .tag(KoraTab.overview)
             LibraryView(projects: true, receiveFiles: { batch in
                 pickingProject = false
                 incoming = batch

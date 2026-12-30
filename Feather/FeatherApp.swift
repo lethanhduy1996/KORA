@@ -38,6 +38,7 @@ struct FeatherApp: App {
 	let heartbeat = HeartbeatManager.shared
 	
 	@StateObject var downloadManager = DownloadManager.shared
+	@StateObject private var languageStore = KoraLanguageStore.shared
 	@State private var webClaimCode: String?
 	@State private var webClaimEndpoint: URL?
 	@State private var webClaimConfirm = false
@@ -55,8 +56,9 @@ struct FeatherApp: App {
 					.environment(\.managedObjectContext, storage.context)
 					.onOpenURL(perform: _handleURL)
 					.transition(.move(edge: .top).combined(with: .opacity))
+					.id(languageStore.language.rawValue)
 			}
-			.environment(\.locale, Locale(identifier: "vi"))
+			.environment(\.locale, languageStore.language.locale)
 			.alert("Nhận chứng chỉ từ web", isPresented: $webClaimConfirm) {
 				Button("Hủy", role: .cancel) {
 					webClaimCode = nil

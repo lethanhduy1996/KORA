@@ -3,7 +3,7 @@ name: KORA IPA
 on:
   workflow_dispatch:
   push:
-    branches: [build/kora-upload-300-1230]
+    branches: [build/kora-upload-100-1231]
 
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == 'c7b94920bb1c57adcb38a286daa1b9ccf15935b7a879c32e0a8373a1620909c7', 'Files differ from supplied ZIP'
+          assert actual == '30f0141cf998cb0af8bb088b9532ab1e1c5ccdc5d81fac1b216db78124a75354', 'Files differ from supplied ZIP'
           PY
       - name: Select Xcode
         run: |
@@ -98,7 +98,7 @@ jobs:
               info = plistlib.loads(z.read(infos[0]))
               assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
               assert info["CFBundleDisplayName"] == "KORA", info
-              assert info["CFBundleShortVersionString"] == "3.0.0", info
+              assert info["CFBundleShortVersionString"] == "1.0.0", info
               assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
               assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)

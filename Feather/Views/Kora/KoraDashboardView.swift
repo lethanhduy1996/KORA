@@ -2,11 +2,12 @@
 //  KoraDashboardView.swift
 //  KORA
 //
-//  Tab "Tổng quan": thẻ thống kê, tình trạng chứng chỉ, thao tác nhanh,
-//  hàng đợi nhập IPA và hoạt động gần đây.
+//  Trang "Tổng quan": thẻ trạng thái, số liệu nhanh, tình trạng chứng chỉ,
+//  thao tác thường dùng, hàng đợi nhập và hoạt động gần đây.
 //
 
 import SwiftUI
+import Foundation
 import CoreData
 import NimbleViews
 import NimbleExtensions
@@ -50,23 +51,34 @@ struct KoraDashboardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
-                    KoraBanner(title: "KORA", subtitle: subtitle, symbol: "k.circle.fill")
-                    statistics
-                    certificateSection
-                    actions
+                VStack(spacing: KoraMetrics.blockSpacing) {
+                    hero
+                    metrics
+                    certificateBlock
+                    quickActions
                     if !queue.items.isEmpty {
-                        queueSection
+                        queueBlock
                     }
-                    recentSection
+                    activityBlock
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.horizontal, KoraMetrics.gutter)
+                .padding(.top, 6)
                 .padding(.bottom, 28)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(KoraPalette.canvas)
             .navigationTitle(.localized("Overview"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        route = .tools
+                    } label: {
+                        Image(systemName: "wrench.and.screwdriver")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .accessibilityLabel(Text(.localized("Tools")))
+                }
+            }
             .sheet(item: $route) { route in
                 switch route {
                 case .pick:
@@ -88,9 +100,13 @@ struct KoraDashboardView: View {
 
     // MARK: - Phần đầu
 
-    private var subtitle: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? KoraBackup.version
-        return .localized("Version %@ · signing, installing and managing IPA", arguments: version)
+    private var greeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        switch hour {
+        case 0..<11: return .localized("Good morning")
+        case 11..<18: return .localized("Good afternoon")
+        default: return .localized("Good evening")
+        }
     }
 
     private var packageTypes: [UTType] {
@@ -100,32 +116,73 @@ struct KoraDashboardView: View {
         return types
     }
 
-    // MARK: - Thống kê
+    private var hero: some View {
+        KoraHeroCard {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(greeting)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.60))
+                        .textCase(.uppercase)
+                        .tracking(0.6)
+                    Text("KORA")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(.localized("Sign, install and manage your apps in one place."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.72))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                KoraMarkBadge(size: 46)
+            }
 
-    private var statistics: some View {
+            HStack(spacing: 8) {
+                KoraStatusChip(
+                    text: String.localized("%lld certificates", arguments: certificates.count),
+                    tint: certificates.isEmpty ? .orange : .green
+                )
+                if queue.items.isEmpty == false {
+                    KoraStatusChip(
+                        text: String.localized("%lld in queue", arguments: queue.items.count),
+                        tint: .blue
+                    )
+                }
+                Spacer(minLength: 0)
+            }
+
+            KoraPrimaryButton(title: .localized("Sign a new app"), symbol: "square.and.arrow.down") {
+                route = .pick
+            }
+        }
+    }
+
+    // MARK: - Số liệu
+
+    private var metrics: some View {
         LazyVGrid(
             columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
             spacing: 12
         ) {
-            KoraStatCard(
+            KoraMetricTile(
                 title: .localized("Total signed"),
                 value: "\(signed.count)",
                 symbol: "checkmark.seal.fill",
                 tint: .green
             )
-            KoraStatCard(
+            KoraMetricTile(
                 title: .localized("In library"),
                 value: "\(imported.count)",
                 symbol: "tray.full.fill",
                 tint: .blue
             )
-            KoraStatCard(
+            KoraMetricTile(
                 title: .localized("Certificates"),
                 value: "\(certificates.count)",
                 symbol: "person.text.rectangle.fill",
                 tint: .orange
             )
-            KoraStatCard(
+            KoraMetricTile(
                 title: .localized("Sources"),
                 value: "\(sources.count)",
                 symbol: "globe.desk.fill",
@@ -136,52 +193,17 @@ struct KoraDashboardView: View {
 
     // MARK: - Chứng chỉ
 
-    private var nextCertificate: CertificatePair? {
-        certificates
-            .filter { $0.revoked != true }
-            .filter { ($0.expiration ?? .distantPast) > Date() }
-            .min { ($0.expiration ?? .distantFuture) < ($1.expiration ?? .distantFuture) }
+    private var activeCertificates: [CertificatePair] {
+        certificates.filter { cert in
+            guard cert.revoked != true else { return false }
+            guard let expiration = cert.expiration else { return true }
+            return expiration > Date()
+        }
     }
 
-    private var certificateSection: some View {
-        KoraCard(title: .localized("Certificate status"), symbol: "person.text.rectangle") {
-            if let cert = nextCertificate, let info = cert.expiration?.expirationInfo() {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: info.icon)
-                        .font(.title3)
-                        .foregroundStyle(info.color)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(cert.nickname ?? (cert.uuid.map { String($0.prefix(8)) } ?? "KORA"))
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        Text(info.formatted)
-                            .font(.caption)
-                            .foregroundStyle(info.color)
-                    }
-                    Spacer(minLength: 0)
-                    if cert.isDefault == true {
-                        Text(.localized("Default"))
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.accentColor.opacity(0.15), in: Capsule())
-                    }
-                }
-            } else {
-                Text(.localized("No certificates yet"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            if expiredCount > 0 {
-                Divider()
-                Label(
-                    String.localized("%lld certificate(s) expired or revoked", arguments: expiredCount),
-                    systemImage: "exclamationmark.triangle.fill"
-                )
-                .font(.caption)
-                .foregroundStyle(.orange)
-            }
+    private var nextCertificate: CertificatePair? {
+        activeCertificates.min {
+            ($0.expiration ?? .distantFuture) < ($1.expiration ?? .distantFuture)
         }
     }
 
@@ -193,27 +215,117 @@ struct KoraDashboardView: View {
         }
     }
 
+    private var certificateBlock: some View {
+        KoraCardBox {
+            KoraCardTitle(
+                title: .localized("Certificate status"),
+                subtitle: .localized("The certificate used to sign your apps."),
+                symbol: "person.text.rectangle"
+            )
+
+            if let cert = nextCertificate {
+                let info = cert.expiration?.expirationInfo()
+                HStack(spacing: 14) {
+                    KoraProgressRing(
+                        progress: ringProgress(for: cert),
+                        tint: info?.color ?? KoraPalette.accent,
+                        lineWidth: 6,
+                        size: 56,
+                        label: daysLabel(for: cert)
+                    )
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(cert.nickname ?? (cert.uuid.map { String($0.prefix(8)) } ?? "KORA"))
+                            .font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1)
+                        if let expiration = cert.expiration {
+                            Text(String.localized("Expires %@", arguments: shortDate(expiration)))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        if cert.isDefault == true {
+                            KoraPill(text: .localized("Default"), tint: KoraPalette.accent)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                KoraEmptyState(
+                    symbol: "person.badge.key",
+                    title: .localized("No certificates yet"),
+                    message: .localized("Add a certificate to start signing apps."),
+                    actionTitle: nil,
+                    action: nil
+                )
+            }
+
+            if expiredCount > 0 {
+                KoraSeparator()
+                Label(
+                    String.localized("%lld certificate(s) expired or revoked", arguments: expiredCount),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.orange)
+            }
+
+            NavigationLink {
+                CertificatesView()
+            } label: {
+                KoraRowLabel(
+                    title: nextCertificate == nil
+                        ? String.localized("Add certificate")
+                        : String.localized("Manage certificates"),
+                    symbol: nextCertificate == nil ? "plus" : "slider.horizontal.3",
+                    tint: KoraPalette.accent
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func ringProgress(for cert: CertificatePair) -> Double {
+        guard let expiration = cert.expiration else { return 1 }
+        let total: TimeInterval = 365 * 24 * 60 * 60
+        let left = max(0, expiration.timeIntervalSince(Date()))
+        return min(1, left / total)
+    }
+
+    private func daysLabel(for cert: CertificatePair) -> String {
+        guard let expiration = cert.expiration else { return "—" }
+        let days = Int(max(0, expiration.timeIntervalSince(Date())) / 86400)
+        return "\(days)d"
+    }
+
+    private func shortDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = KoraLanguage.current.locale
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
     // MARK: - Thao tác nhanh
 
-    private var actions: some View {
-        KoraCard(title: .localized("Quick actions"), symbol: "bolt.fill") {
+    private var quickActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            KoraCardTitle(title: .localized("Quick actions"), symbol: "bolt.fill")
             LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
-                spacing: 12
+                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                spacing: 10
             ) {
-                KoraActionTile(title: .localized("Import IPA"), symbol: "square.and.arrow.down", tint: .blue) {
+                KoraQuickTile(title: .localized("Import IPA"), symbol: "square.and.arrow.down", tint: .blue) {
                     route = .pick
                 }
-                KoraActionTile(title: .localized("Import queue"), symbol: "list.bullet.rectangle", tint: .indigo) {
+                KoraQuickTile(title: .localized("Import queue"), symbol: "list.bullet.rectangle", tint: .indigo) {
                     route = .queue
                 }
-                KoraActionTile(title: .localized("Tools"), symbol: "wrench.and.screwdriver.fill", tint: .orange) {
+                KoraQuickTile(title: .localized("Tools"), symbol: "wrench.and.screwdriver.fill", tint: .orange) {
                     route = .tools
                 }
-                KoraActionTile(title: .localized("Backup & restore"), symbol: "externaldrive.fill", tint: .teal) {
+                KoraQuickTile(title: .localized("Backup & restore"), symbol: "externaldrive.fill", tint: .teal) {
                     route = .backup
                 }
-                KoraActionTile(title: .localized("Language"), symbol: "globe", tint: .pink) {
+                KoraQuickTile(title: .localized("Language"), symbol: "globe", tint: .pink) {
                     route = .language
                 }
             }
@@ -222,20 +334,38 @@ struct KoraDashboardView: View {
 
     // MARK: - Hàng đợi
 
-    private var queueSection: some View {
-        KoraCard(title: .localized("Import queue"), symbol: "list.bullet.rectangle") {
+    private var queueBlock: some View {
+        KoraCardBox {
+            KoraCardTitle(
+                title: .localized("Import queue"),
+                subtitle: String.localized("%lld waiting · %lld done · %lld failed",
+                                           arguments: queue.waitingCount, queue.doneCount, queue.failedCount),
+                symbol: "list.bullet.rectangle"
+            )
+
+            ProgressView(value: queueProgress)
+                .tint(KoraPalette.accent)
+
             HStack(spacing: 10) {
                 if queue.busy {
                     ProgressView()
+                        .progressViewStyle(.circular)
                 }
-                Text(String.localized("%lld waiting · %lld done · %lld failed",
-                                  arguments: queue.waitingCount, queue.doneCount, queue.failedCount))
-                    .font(.subheadline)
+                Text(.localized("Importing…"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .opacity(queue.busy ? 1 : 0)
                 Spacer(minLength: 0)
-                Button(.localized("Open queue")) { route = .queue }
-                    .font(.subheadline.weight(.semibold))
+                KoraGhostButton(title: .localized("Open queue"), symbol: "arrow.up.right") {
+                    route = .queue
+                }
             }
         }
+    }
+
+    private var queueProgress: Double {
+        guard !queue.items.isEmpty else { return 0 }
+        return Double(queue.doneCount + queue.failedCount) / Double(queue.items.count)
     }
 
     // MARK: - Hoạt động gần đây
@@ -243,9 +373,11 @@ struct KoraDashboardView: View {
     private struct Event: Identifiable {
         let id: String
         let name: String
+        let identifier: String?
         let detail: String
         let date: Date
         let symbol: String
+        let tint: Color
     }
 
     private var events: [Event] {
@@ -255,10 +387,12 @@ struct KoraDashboardView: View {
             rows.append(
                 Event(
                     id: "signed-\(app.uuid ?? UUID().uuidString)",
-                    name: app.name ?? .localized("Unknown"),
+                    name: app.name ?? String.localized("Unknown"),
+                    identifier: app.identifier,
                     detail: .localized("Signed"),
                     date: app.date ?? Date(),
-                    symbol: "checkmark.seal.fill"
+                    symbol: "checkmark.seal.fill",
+                    tint: .green
                 )
             )
         }
@@ -267,10 +401,12 @@ struct KoraDashboardView: View {
             rows.append(
                 Event(
                     id: "imported-\(app.uuid ?? UUID().uuidString)",
-                    name: app.name ?? .localized("Unknown"),
+                    name: app.name ?? String.localized("Unknown"),
+                    identifier: app.identifier,
                     detail: .localized("Imported"),
                     date: app.date ?? Date(),
-                    symbol: "tray.and.arrow.down.fill"
+                    symbol: "tray.and.arrow.down.fill",
+                    tint: .blue
                 )
             )
         }
@@ -278,32 +414,60 @@ struct KoraDashboardView: View {
         return Array(rows.sorted { $0.date > $1.date }.prefix(6))
     }
 
-    private var recentSection: some View {
-        KoraCard(title: .localized("Recent activity"), symbol: "clock.arrow.circlepath") {
+    private var activityBlock: some View {
+        KoraCardBox {
+            KoraCardTitle(
+                title: .localized("Recent activity"),
+                subtitle: .localized("Your latest imports and signed apps."),
+                symbol: "clock.arrow.circlepath"
+            )
+
             if events.isEmpty {
-                Text(.localized("No activity yet"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                KoraEmptyState(
+                    symbol: "clock",
+                    title: .localized("No activity yet"),
+                    message: .localized("Import an IPA to see your activity here."),
+                    actionTitle: nil,
+                    action: nil
+                )
             } else {
-                VStack(spacing: 10) {
-                    ForEach(events) { event in
-                        HStack(spacing: 10) {
-                            Image(systemName: event.symbol)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 22)
+                let list = events
+                VStack(spacing: 0) {
+                    ForEach(list) { event in
+                        HStack(spacing: 12) {
+                            KoraIconBadge(symbol: event.symbol, tint: event.tint, size: 30)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(event.name)
-                                    .font(.subheadline)
+                                    .font(.system(size: 14, weight: .medium))
                                     .lineLimit(1)
-                                Text("\(event.detail) · \(KoraFormat.date(event.date))")
-                                    .font(.caption)
+                                Text("\(event.detail) · \(relative(event.date))")
+                                    .font(.system(size: 12))
                                     .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
-                            Spacer(minLength: 0)
+                            Spacer(minLength: 8)
+                            Text(event.identifier ?? "")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: 96, alignment: .trailing)
+                        }
+                        .padding(.vertical, 9)
+
+                        if event.id != list.last?.id {
+                            KoraSeparator()
                         }
                     }
                 }
             }
         }
+    }
+
+    private func relative(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = KoraLanguage.current.locale
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: date, relativeTo: Date())
     }
 }

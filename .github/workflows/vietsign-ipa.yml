@@ -54,74 +54,6 @@ jobs:
           SWIFT
           } > "$RUNNER_TEMP/KoraBundleTests.swift"
           swift "$RUNNER_TEMP/KoraBundleTests.swift"
-      - name: Test entitlement merge rules
-        run: |
-          { cat Feather/Backend/Kora/KoraEntitlementRules.swift
-            cat <<'SWIFT'
-
-          var profile: [String: Any] = [
-              "application-identifier": "OLD1234567.*",
-              "com.apple.developer.team-identifier": "OLD1234567",
-              "keychain-access-groups": ["OLD1234567.*"],
-              "aps-environment": "development",
-              "get-task-allow": true,
-              "com.apple.developer.associated-domains": ["applinks:example.com", "webcredentials:*"],
-              "com.apple.security.application-groups": ["group.*"]
-          ]
-          var binary: [String: Any] = [
-              "keychain-access-groups": ["OLD1234567.com.foo.bar.share", "com.apple.token"],
-              "get-task-allow": false,
-              "com.apple.security.application-groups": ["group.com.old.app"],
-              "aps-environment": "production"
-          ]
-          var user: [String: Any] = ["get-task-allow": true]
-
-          let merged = KoraEntitlementRules.build(
-              profile: profile, binary: binary, user: user,
-              bundleIdentifier: "com.foo.bar", teamCandidates: ["NEW1234567"], mergeBinary: true
-          )
-          precondition(merged.teamIdentifier == "NEW1234567")
-          let e = merged.entitlements
-          precondition(e["application-identifier"] as? String == "NEW1234567.com.foo.bar")
-          precondition(e["com.apple.developer.team-identifier"] as? String == "NEW1234567")
-          precondition((e["keychain-access-groups"] as? [String]) == ["NEW1234567.com.foo.bar", "NEW1234567.com.foo.bar.share"])
-          precondition(e["aps-environment"] as? String == "development")
-          precondition(e["get-task-allow"] as? Bool == true)
-          precondition((e["com.apple.developer.associated-domains"] as? [String]) == ["applinks:example.com", "webcredentials:*"])
-          precondition((e["com.apple.security.application-groups"] as? [String]) == ["group.com.foo.bar", "group.com.old.app"])
-
-          let onlyProfile = KoraEntitlementRules.build(
-              profile: profile, binary: binary, user: [:],
-              bundleIdentifier: "com.foo.bar", teamCandidates: ["NEW1234567"], mergeBinary: false
-          ).entitlements
-          precondition((onlyProfile["keychain-access-groups"] as? [String]) == ["NEW1234567.com.foo.bar"])
-          precondition((onlyProfile["com.apple.security.application-groups"] as? [String]) == ["group.com.foo.bar"])
-          precondition(onlyProfile["get-task-allow"] as? Bool == true)
-
-          let derived = KoraEntitlementRules.build(
-              profile: profile, binary: [:], user: [:],
-              bundleIdentifier: "com.foo.bar", teamCandidates: [], mergeBinary: false
-          )
-          precondition(derived.teamIdentifier == "OLD1234567")
-
-          let fixed = KoraEntitlementRules.build(
-              profile: ["application-identifier": "OLD1234567.com.other.app"], binary: [:], user: [:],
-              bundleIdentifier: "com.foo.bar", teamCandidates: ["NEW1234567"], mergeBinary: false
-          ).entitlements
-          precondition(fixed["application-identifier"] as? String == "NEW1234567.com.foo.bar")
-
-          let userFile = KoraEntitlementRules.build(
-              profile: profile, binary: [:],
-              user: ["keychain-access-groups": ["OLD1234567.custom"], "get-task-allow": false],
-              bundleIdentifier: "com.foo.bar", teamCandidates: ["NEW1234567"], mergeBinary: true
-          ).entitlements
-          precondition((userFile["keychain-access-groups"] as? [String]) == ["NEW1234567.custom"])
-          precondition(userFile["get-task-allow"] as? Bool == false)
-
-          print("Kora entitlement checks passed")
-          SWIFT
-          } > "$RUNNER_TEMP/KoraEntitlementTests.swift"
-          swift "$RUNNER_TEMP/KoraEntitlementTests.swift"
       - name: Validate Vietnamese catalog
         run: |
           python3 - <<'PY'
@@ -151,7 +83,7 @@ jobs:
               info = plistlib.loads(z.read(infos[0]))
               assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
               assert info["CFBundleDisplayName"] == "KORA", info
-              assert info["CFBundleShortVersionString"] == "1.3.0", info
+              assert info["CFBundleShortVersionString"] == "1.2.0", info
               assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
               assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)

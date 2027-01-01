@@ -167,9 +167,9 @@ struct SigningOptionsView: View {
 				systemImage: "doc.plaintext",
 				isOn: $options.mergeEntitlements,
 				temporaryValue: temporaryOptions?.mergeEntitlements
-			)
+			).disabled(true)
 		} footer: {
-			Text("Khi ký, ứng dụng luôn nhận đầy đủ quyền (entitlements) từ hồ sơ cấp phép của chứng chỉ, kể cả quyền bạn tự nạp. Bật mục này để gộp thêm quyền dạng mảng có sẵn trong binary gốc của ứng dụng.")
+			Text("Luôn bật: khi ký, app nhận đầy đủ quyền mà chứng chỉ/hồ sơ cấp (keychain, iCloud, push, associated-domains…), gộp thêm quyền nhúng trong binary gốc và file entitlements tự chọn nếu có.")
 		}
 		
 		NBSection(.localized("Experiments")) {			

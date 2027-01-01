@@ -117,8 +117,7 @@ struct Options: Codable, Equatable {
 	var changeLanguageFilesForCustomDisplayName: Bool
 	/// If tweaks should be injected into all app extensions (PlugIns and Extensions)
 	var injectIntoExtensions: Bool
-	/// Gộp thêm quyền dạng mảng từ binary gốc vào bộ quyền của hồ sơ cấp phép.
-	/// (Quyền của hồ sơ luôn được áp dụng đầy đủ khi ký.)
+	/// If app should merge entitlements with the binary.
 	var mergeEntitlements: Bool
 
 	// MARK: Experiments

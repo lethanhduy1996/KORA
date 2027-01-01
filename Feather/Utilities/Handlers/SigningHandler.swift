@@ -28,6 +28,10 @@ final class SigningHandler: NSObject {
 	// throw an error
 	var appIcon: UIImage?
 	var appCertificate: CertificatePair?
+	/// Bộ quyền cuối cùng đã gộp (dùng để đối chiếu sau khi ký)
+	private var _resolvedEntitlements: [String: Any]?
+	private var _restoreEntitlementsFile: URL?
+	private var _didOverrideEntitlementsFile = false
 	
 	init(app: AppInfoPresentable, options: Options = OptionsManager.shared.options) {
 		self._app = app
@@ -104,8 +108,8 @@ final class SigningHandler: NSObject {
 		// iOS "26" (19) needs special treatment
 		try await _locateMachosAndFixupArm64eSlice(for: movedAppPath)
 		
-		if _options.signingOption == .default, appCertificate != nil {
-			try await _prepareEntitlements(for: movedAppPath)
+		if _options.signingOption == .default && appCertificate != nil {
+			try await _mergeEntitlements(for: movedAppPath, with: _options)
 		}
 		
 		let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
@@ -125,6 +129,19 @@ final class SigningHandler: NSObject {
 		}
 		
 		if let error = handler.hadError { throw error }
+		
+		// Kiểm hậu ký: quyền thực tế trong binary phải khớp bộ quyền theo chứng chỉ
+		if _options.signingOption == .default, appCertificate != nil {
+			try _verifySignedEntitlements(for: movedAppPath)
+		}
+		
+		// Trả lại lựa chọn ban đầu của người dùng (file quyền tạm chỉ dùng cho lượt ký này)
+		if _didOverrideEntitlementsFile {
+			_options.appEntitlementsFile = _restoreEntitlementsFile
+			_didOverrideEntitlementsFile = false
+			_restoreEntitlementsFile = nil
+		}
+		
         try await self.move()
         try await self.addToDatabase()
 	}
@@ -432,45 +449,365 @@ extension SigningHandler {
 		}
 	}
 	
-	// KORA: luôn dựng bộ quyền đầy đủ từ hồ sơ cấp phép (chứng chỉ) rồi truyền cho zsign.
-	// Quyền của hồ sơ được áp dụng toàn bộ; quyền binary gốc / file người dùng chọn
-	// được gộp thêm (xem KoraEntitlements.build).
-	private func _prepareEntitlements(for app: URL) async throws {
-		guard let certificate = appCertificate else { return }
-
-		let profile = CertificateReader(Storage.shared.getFile(.provision, from: certificate)).decoded
-		let profileEntitlements = KoraEntitlements.profileDictionary(profile)
-		let binary = KoraEntitlements.binary(of: app)
-		let user = KoraEntitlements.file(at: _options.appEntitlementsFile)
-
-		// Không đọc được quyền từ hồ sơ: giữ nguyên hành vi cũ, để zsign tự lấy
-		// quyền từ mobileprovision (hoặc dùng tệp người dùng đã chọn).
-		guard !profileEntitlements.isEmpty else { return }
-
-		let info = NSDictionary(contentsOf: app.appendingPathComponent("Info.plist")) as? [String: Any]
-		let bundleIdentifier = (
-			(info?["CFBundleIdentifier"] as? String)
-			?? _options.appIdentifier
+	// Gộp entitlements: hồ sơ (mobileprovision) là "luật", binary + file tay là "nguyện vọng".
+	// Kết quả: app nhận ĐỦ toàn bộ quyền mà chứng chỉ đã cấp.
+	private func _mergeEntitlements(for app: URL, with options: Options) async throws {
+		guard let cert = self.appCertificate else {
+			Logger.signing.error("[khoan] Không có chứng chỉ — bỏ qua bước gộp quyền")
+			return
+		}
+		
+		let profile = CertificateReader(Storage.shared.getFile(.provision, from: cert)).decoded
+		let profileEntitlements = profile?.Entitlements ?? [:]
+		var teamIdentifier = profile?.TeamIdentifier.first ?? ""
+		if teamIdentifier.isEmpty {
+			// Hồ sơ không rõ team → đoán từ application-identifier của binary gốc
+			if
+				let binPath = Bundle(url: app)?.executableURL,
+				let raw = LCGetMachOEntitlements(binPath.path),
+				let binary = (try? PropertyListSerialization.propertyList(
+					from: raw,
+					options: [],
+					format: nil
+				)) as? [String: Any],
+				let appID = binary["application-identifier"] as? String,
+				let prefix = appID.split(separator: ".").first,
+				prefix.count >= 10
+			{
+				teamIdentifier = String(prefix)
+			}
+		}
+		if teamIdentifier.isEmpty {
+			Logger.signing.error("[khoan] Không xác định được team id — bỏ qua bước gộp quyền để tránh ký hỏng")
+			return
+		}
+		let bundleIdentifier = options.appIdentifier
+			?? Bundle(url: app)?.bundleIdentifier
 			?? _app.identifier
 			?? ""
+		let allowedKeys = Array(profileEntitlements.keys)
+		
+		var merged: [String: Any] = [:]
+		
+		// 1) Lấy TOÀN BỘ quyền trong hồ sơ, thay wildcard bằng bundle id mới.
+		//    Riêng nhóm key "miền/kênh" thì wildcard là của Apple, không được thay.
+		let wildcardLockedKeys: Set<String> = [
+			"com.apple.developer.associated-domains",
+			"com.apple.developer.icloud-container-identifiers",
+			"com.apple.developer.icloud-container-development-container-identifiers",
+			"aps-environment",
+			"com.apple.developer.aps-environment"
+		]
+		for (key, value) in profileEntitlements {
+			if wildcardLockedKeys.contains(key) {
+				merged[key] = value.value
+			} else {
+				merged[key] = _resolveWildcards(value.value, bundleIdentifier: bundleIdentifier)
+			}
+		}
+		
+		// 1b) Hồ sơ không khai quyền (profile lạ / chứng chỉ doanh nghiệp tối giản):
+		//     giữ nguyên bộ quyền binary đang có, không để app mất sạch quyền.
+		if merged.isEmpty {
+			Logger.signing.error("[khoan] Hồ sơ không có mục Entitlements — dùng bộ quyền của binary")
+		}
+		
+		// 2) Gộp quyền mà binary gốc đang có (chỉ khi hồ sơ cho phép key đó)
+		if
+			let binPath = Bundle(url: app)?.executableURL,
+			let raw = LCGetMachOEntitlements(binPath.path),
+			let binary = (try? PropertyListSerialization.propertyList(
+				from: raw,
+				options: [],
+				format: nil
+			)) as? [String: Any]
+		{
+			merged = _mergeEntitlementsDictionary(
+				binary,
+				into: merged,
+				allowed: allowedKeys,
+				bundleIdentifier: bundleIdentifier
+			)
+		}
+		
+		// 3) Gộp file entitlements người dùng tự chọn (không ghi đè quyền của hồ sơ)
+		if
+			let custom = options.appEntitlementsFile,
+			let customData = try? Data(contentsOf: custom),
+			let customDict = (try? PropertyListSerialization.propertyList(
+				from: customData,
+				options: [],
+				format: nil
+			)) as? [String: Any]
+		{
+			merged = _mergeEntitlementsDictionary(
+				customDict,
+				into: merged,
+				allowed: allowedKeys,
+				bundleIdentifier: bundleIdentifier
+			)
+		}
+		
+		// 4) Định danh phải khớp team + bundle id mới
+		merged["application-identifier"] = "\(teamIdentifier).\(bundleIdentifier)"
+		merged["com.apple.developer.team-identifier"] = teamIdentifier
+		if merged["get-task-allow"] == nil {
+			merged["get-task-allow"] = true
+		}
+		
+		// 4b) Chuẩn hoá các quyền iOS luôn cần có, theo đúng định dạng chứng chỉ cấp
+		//     (thiếu bộ này thì app cài được nhưng mở lên chết ngay hoặc không lấy được dữ liệu)
+		let appIDPrefix = profile.ApplicationIdentifierPrefix?.first ?? teamIdentifier
+		if merged["com.apple.developer.team-identifier"] as? String == nil {
+			merged["com.apple.developer.team-identifier"] = teamIdentifier
+		}
+		// "com.apple.token" — quyền lấy token của hệ thống, luôn giữ
+		if allowedKeys.contains("com.apple.token"), merged["com.apple.token"] == nil {
+			merged["com.apple.token"] = true
+		}
+		// iCloud container mặc định: "iCloud.<bundle>" nếu hồ sơ cấp icloud-services
+		if
+			let services = merged["com.apple.developer.icloud-services"] as? [Any],
+			!services.isEmpty,
+			merged["com.apple.developer.icloud-container-identifiers"] == nil
+		{
+			merged["com.apple.developer.icloud-container-identifiers"] = ["iCloud.\(bundleIdentifier)"]
+		}
+		// ubiquity-kv-store phải trùng container để app ghi được NSUbiquitousKeyValueStore
+		if
+			merged["com.apple.developer.ubiquity-kvstore-identifier"] == nil,
+			let containers = merged["com.apple.developer.icloud-container-identifiers"] as? [Any],
+			let first = containers.first as? String
+		{
+			merged["com.apple.developer.ubiquity-kvstore-identifier"] = first.replacingOccurrences(
+				of: "iCloud.",
+				with: "\(appIDPrefix)."
+			)
+		}
+		// Nhóm app (app-groups) rỗng thì xoá hẳn — để nguyên mảng rỗng cũng làm cài đặt trục trặc
+		if let groups = merged["com.apple.security.application-groups"] as? [Any], groups.isEmpty {
+			merged.removeValue(forKey: "com.apple.security.application-groups")
+		}
+		
+		// 5) keychain-access-groups: giữ đủ nhóm của hồ sơ + nhóm riêng của app
+		if allowedKeys.isEmpty || _profileAllows("keychain-access-groups", allowed: allowedKeys) {
+			merged["keychain-access-groups"] = _resolvedKeychainGroups(
+				merged["keychain-access-groups"],
+				teamIdentifier: teamIdentifier,
+				bundleIdentifier: bundleIdentifier
+			)
+		}
+		
+		// Bỏ mọi giá trị không hợp lệ với plist (Data/NSNull lạ) để bước ký không vỡ
+		var sanitized = merged
+		for (key, value) in merged
+		where !PropertyListSerialization.propertyList(value, isValidFor: .xml) {
+			sanitized.removeValue(forKey: key)
+			Logger.signing.debug("[\(self._uuid)] Bỏ quyền không hợp lệ plist: \(key)")
+		}
+		merged = sanitized
+		
+		let plistData = try PropertyListSerialization.data(
+			fromPropertyList: merged,
+			format: .xml,
+			options: 0
 		)
-		guard !bundleIdentifier.isEmpty else { return }
-
-		let built = KoraEntitlements.build(
-			profile: profile,
-			binary: binary,
-			user: user,
-			bundleIdentifier: bundleIdentifier,
-			mergeBinary: _options.mergeEntitlements
+		
+		let tempEntitlementsURL = _uniqueWorkDir
+			.appendingPathComponent(UUID().uuidString)
+			.appendingPathExtension("plist")
+		
+		try plistData.write(to: tempEntitlementsURL, options: .atomic)
+		
+		// Không ghi đè lựa chọn của người dùng: nếu họ tự chọn file thì tôn trọng,
+		// còn không thì dùng file gộp tạm cho lượt ký này.
+		let previousCustomFile = _options.appEntitlementsFile
+		self._restoreEntitlementsFile = previousCustomFile
+		self._didOverrideEntitlementsFile = true
+		_options.appEntitlementsFile = tempEntitlementsURL
+		_options.mergeEntitlements = true
+		
+		self._resolvedEntitlements = merged
+		
+		let keyList = merged.keys.sorted().joined(separator: ", ")
+		Logger.signing.info(
+			"[\(self._uuid)] Entitlements: \(merged.count) quyền · team \(teamIdentifier) · \(bundleIdentifier) · profile=\(profile.Name) · custom=\(previousCustomFile?.lastPathComponent ?? "không")"
 		)
-
-		let url = try KoraEntitlements.write(built.dictionary, in: _uniqueWorkDir)
-		_options.appEntitlementsFile = url
-
-		KoraLog.info(
-			"sign",
-			"quyền: \(built.totalKeys) khóa (hồ sơ \(built.profileKeys), team \(built.teamIdentifier ?? "-")) · \(bundleIdentifier)"
-		)
+		Logger.signing.debug("[\(self._uuid)] Quyền đã gộp: \(keyList)")
+	}
+	
+	// MARK: - Helpers cho entitlements
+	
+	// Thay wildcard của hồ sơ bằng bundle id mới.
+	// "TEAMID.*" -> "TEAMID.<bundle>"; "*" -> "<bundle>"; "com.x.y.*" -> "com.x.y.<bundle-tiền-tố-còn-lại>"
+	private func _resolveWildcards(_ value: Any, bundleIdentifier: String) -> Any {
+		if let stringValue = value as? String {
+			return _resolveWildcardString(stringValue, bundleIdentifier: bundleIdentifier)
+		} else if let arrayValue = value as? [Any] {
+			return arrayValue.map { _resolveWildcards($0, bundleIdentifier: bundleIdentifier) }
+		} else if let dictValue = value as? [String: Any] {
+			return dictValue.mapValues { _resolveWildcards($0, bundleIdentifier: bundleIdentifier) }
+		} else if let anyCodable = value as? AnyCodable {
+			return _resolveWildcards(anyCodable.value, bundleIdentifier: bundleIdentifier)
+		}
+		return value
+	}
+	
+	private func _resolveWildcardString(_ string: String, bundleIdentifier: String) -> String {
+		guard string.contains("*") else { return string }
+		guard bundleIdentifier.contains(".") else {
+			return string.replacingOccurrences(of: "*", with: bundleIdentifier)
+		}
+		
+		let leaf = bundleIdentifier.components(separatedBy: ".").last ?? bundleIdentifier
+		let root = bundleIdentifier.components(separatedBy: ".").first ?? bundleIdentifier
+		let prefix = String(bundleIdentifier.dropLast(leaf.count))
+		
+		// "TEAMID.*" hoặc "1A2B3C4D5E.*"
+		if string.hasSuffix(".*") {
+			let head = String(string.dropLast(1)) // còn giữ dấu chấm đầu
+			if head.count == 11, head.last == "." {
+				return head + bundleIdentifier
+			}
+			return prefix + leaf
+		}
+		// "com.*"
+		if string == "com.*" {
+			return "com." + leaf
+		}
+		// "com.example.*"
+		if string.hasSuffix("*"), string.dropLast().hasSuffix(".") {
+			return String(string.dropLast()) + leaf
+		}
+		// "*" trần
+		if string == "*" {
+			return "\(root).\(leaf)"
+		}
+		return string.replacingOccurrences(of: "*", with: bundleIdentifier)
+	}
+	
+	/// Đối chiếu entitlements SAU khi ký với bộ quyền mong đợi (đã gộp theo hồ sơ).
+	/// Thiếu định danh ứng dụng / team = ký hỏng -> ném lỗi; thiếu quyền phụ chỉ ghi log.
+	private func _verifySignedEntitlements(for app: URL) throws {
+		guard let expected = _resolvedEntitlements, !expected.isEmpty else { return }
+		guard
+			let binPath = Bundle(url: app)?.executableURL,
+			let raw = LCGetMachOEntitlements(binPath.path),
+			let actual = (try? PropertyListSerialization.propertyList(
+				from: raw,
+				options: [],
+				format: nil
+			)) as? [String: Any]
+		else {
+			Logger.signing.error("Hậu ký: không đọc được entitlements trong binary")
+			return
+		}
+		
+		let missing = expected.keys.filter { actual[$0] == nil }.sorted()
+		if missing.isEmpty {
+			Logger.signing.info("Hậu ký: đủ \(expected.count) quyền theo chứng chỉ")
+		} else {
+			Logger.signing.error("Hậu ký: thiếu \(missing.count) quyền — \(missing.joined(separator: ", "))")
+		}
+		
+		guard
+			actual["application-identifier"] != nil,
+			actual["com.apple.developer.team-identifier"] != nil
+		else {
+			Logger.signing.error("Hậu ký: mất application-identifier/team-identifier")
+			throw SigningFileHandlerError.signFailed
+		}
+	}
+	
+	/// Hồ sơ có cấp key này không? (đúng tên, hoặc hồ sơ có wildcard bao tên đó)
+	private func _profileAllows(_ key: String, allowed: [String]) -> Bool {
+		if allowed.isEmpty { return true }
+		if allowed.contains(key) { return true }
+		return allowed.contains { pattern in
+			guard pattern.hasSuffix("*") else { return false }
+			return key.hasPrefix(String(pattern.dropLast()))
+		}
+	}
+	
+	private func _mergeEntitlementsDictionary(
+		_ incoming: [String: Any],
+		into base: [String: Any],
+		allowed: [String],
+		bundleIdentifier: String
+	) -> [String: Any] {
+		var result = base
+		
+		for (key, rawValue) in incoming {
+			// key ngoài hồ sơ thì bỏ — thêm vào sẽ làm cài đặt thất bại
+			guard _profileAllows(key, allowed: allowed) else { continue }
+			
+			let value = _resolveWildcards(rawValue, bundleIdentifier: bundleIdentifier)
+			
+			if let existing = result[key] {
+				if let existingArray = existing as? [Any], let newArray = value as? [Any] {
+					result[key] = _unionArrays(existingArray, newArray)
+				} else if
+					let existingDict = existing as? [String: Any],
+					let newDict = value as? [String: Any]
+				{
+					var mergedDict = existingDict
+					for (subKey, subValue) in newDict where mergedDict[subKey] == nil {
+						mergedDict[subKey] = subValue
+					}
+					result[key] = mergedDict
+				}
+				// hồ sơ là luật: giá trị của hồ sơ thắng khi xung đột
+			} else {
+				result[key] = value
+			}
+		}
+		
+		return result
+	}
+	
+	private func _unionArrays(_ lhs: [Any], _ rhs: [Any]) -> [Any] {
+		var result = lhs
+		let existing = Set(lhs.compactMap { $0 as? String })
+		
+		for item in rhs {
+			if let string = item as? String {
+				if !existing.contains(string) { result.append(string) }
+			} else if !result.contains(where: { "\($0)" == "\(item)" }) {
+				result.append(item)
+			}
+		}
+		
+		return result
+	}
+	
+	private func _resolvedKeychainGroups(
+		_ raw: Any?,
+		teamIdentifier: String,
+		bundleIdentifier: String
+	) -> [String] {
+		var groups: [String] = []
+		
+		if let list = raw as? [Any] {
+			for item in list {
+				guard let group = item as? String, !group.isEmpty else { continue }
+				
+				if group.contains("*") {
+					groups.append(group.replacingOccurrences(of: "*", with: bundleIdentifier))
+				} else if group.count >= 11, group[group.index(group.startIndex, offsetBy: 10)] == "." {
+					// nhóm do team cũ cấp → đổi sang team của chứng chỉ đang ký
+					let suffix = group.suffix(from: group.index(group.startIndex, offsetBy: 11))
+					groups.append("\(teamIdentifier).\(suffix)")
+				} else {
+					// ví dụ com.apple.token — giữ nguyên
+					groups.append(group)
+				}
+			}
+		}
+		
+		groups.append("\(teamIdentifier).\(bundleIdentifier)")
+		
+		var seen = Set<String>()
+		return groups.filter { seen.insert($0).inserted }
 	}
 	
 	private func _enumerateFiles(at base: URL, where predicate: (String) -> Bool) -> [URL] {

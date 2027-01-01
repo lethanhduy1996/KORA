@@ -13,7 +13,6 @@ KORA là bản phát triển từ Feather, với giao diện tiếng Việt, th�
 
 - Quản lý IPA đã nhập, ứng dụng đã ký và nguồn ứng dụng.
 - Ký IPA bằng chứng chỉ và hồ sơ cấp phép mà người dùng có quyền sử dụng.
-- Khi ký, ứng dụng nhận đầy đủ quyền (entitlements) từ hồ sơ cấp phép: điền dấu sao theo Bundle ID, chuẩn hoá Team ID, gộp quyền binary gốc và quyền tự nạp.
 - Nhập tệp theo chế độ tương thích hoặc đọc trực tiếp cho IPA lớn; tiến trình và thông báo lỗi.
 - Mục tiêu hỗ trợ IPA tới 5 GiB; chưa xác nhận mọi kích thước trên thiết bị thật.
 - Nhận chứng chỉ từ web qua mã dùng một lần với xác nhận của người dùng, khi có dịch vụ cấp mã tương thích.

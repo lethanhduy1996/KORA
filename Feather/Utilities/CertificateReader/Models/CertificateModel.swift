@@ -46,5 +46,6 @@ struct Certificate: Codable {
 		     UUID,
 		     Version
 		case derEncodedProfile = "DER-Encoded-Profile"
+		case ApplicationIdentifierPrefix
 	}
 }

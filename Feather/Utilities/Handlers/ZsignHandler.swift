@@ -44,12 +44,24 @@ final class ZsignHandler {
 			throw SigningFileHandlerError.missingCertifcate
 		}
 
+		// Đường dẫn entitlements: kiểm tra tồn tại trước khi đưa vào zsign,
+		// tránh zsign lặng lẽ ký bằng bộ quyền rỗng (app mất hết quyền chứng chỉ).
+		var entitlementsPath = _options.appEntitlementsFile?.path ?? ""
+		if entitlementsPath.isEmpty {
+			Logger.signing.error("Ký: chưa có file entitlements, zsign dùng mặc định của hồ sơ")
+		} else if !FileManager.default.fileExists(atPath: entitlementsPath) {
+			Logger.signing.error("Ký: file entitlements không tồn tại — \(entitlementsPath)")
+			entitlementsPath = ""
+		} else {
+			Logger.signing.info("Ký: dùng entitlements \(entitlementsPath)")
+		}
+		
 		let _ = Zsign.sign(
 			appPath: _appUrl.relativePath,
 			provisionPath: Storage.shared.getFile(.provision, from: cert)?.path ?? "",
 			p12Path: Storage.shared.getFile(.certificate, from: cert)?.path ?? "",
 			p12Password: cert.password ?? "",
-			entitlementsPath: _options.appEntitlementsFile?.path ?? "",
+			entitlementsPath: entitlementsPath,
 			removeProvision: !_options.removeProvisioning,
 			completion: { success in
 				if !success {

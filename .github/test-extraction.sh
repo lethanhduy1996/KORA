@@ -3,11 +3,15 @@ set -euo pipefail
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 mkdir -p "$temp/Sources/Check"
+# Reuse the exact dependency already compiled by Xcode, without another fetch.
+checkout="$TMPDIR/Feather/iphoneos/SourcePackages/checkouts/ZIPFoundation"
+test -f "$checkout/Package.swift"
+ln -s "$checkout" "$temp/ZIPFoundation"
 cat > "$temp/Package.swift" <<'SWIFT'
 // swift-tools-version: 5.9
 import PackageDescription
 let package = Package(name: "Check", platforms: [.macOS(.v13)],
-    dependencies: [.package(url: "https://github.com/weichsel/ZIPFoundation", exact: "0.9.20")],
+    dependencies: [.package(path: "ZIPFoundation")],
     targets: [.executableTarget(name: "Check", dependencies: [.product(name: "ZIPFoundation", package: "ZIPFoundation")])])
 SWIFT
 sed '/^struct KoraInspectionView:/,$d' Feather/Views/TabView/KoraInspectionView.swift > "$temp/Sources/Check/main.swift"

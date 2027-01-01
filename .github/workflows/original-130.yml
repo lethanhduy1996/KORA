@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == '54ff42ad81ba0206c3d87dbb34ce75ae1331fde1a92852fe5aa05388f62cc889', 'Unexpected changes in project files'
+          assert actual == 'e662e65fcaeddab484e698189f8ea9401901eef630c513e1aeeea1cffbb71e30', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |
@@ -114,8 +114,6 @@ jobs:
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)
           PY
           shasum -a 256 packages/KORA.ipa > packages/KORA.ipa.sha256
-      - name: Test KORA extraction on ZIP and built IPA
-        run: bash .github/test-extraction.sh
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
@@ -125,3 +123,5 @@ jobs:
             packages/KORA.ipa.sha256
           if-no-files-found: error
           retention-days: 30
+      - name: Test KORA extraction on ZIP and built IPA
+        run: bash .github/test-extraction.sh

@@ -13,6 +13,7 @@ struct ConfigurationView: View {
 	@StateObject private var _optionsManager = OptionsManager.shared
 	@State var isRandomAlertPresenting = false
 	@State var randomString = ""
+	@State private var showEntitlementsPicker = false
 	
 	// MARK: Body
 	var body: some View {
@@ -35,8 +36,15 @@ struct ConfigurationView: View {
 			}footer: {
 				Text(.localized("This allows you to set rules for automatically replacing the Bundle ID/Display Name when signing an app."))
 			}
-			SigningOptionsView(options: $_optionsManager.options)
+			SigningOptionsView(
+				isEntitlementsPickerPresented: $showEntitlementsPicker,
+				options: $_optionsManager.options
+			)
 		}
+		.modifier(KoraEntitlementsImporter(
+			isPresented: $showEntitlementsPicker,
+			selection: $_optionsManager.options.appEntitlementsFile
+		))
 		.toolbar {
 			NBToolbarMenu(
 				systemImage: "character.textbox",

@@ -10,8 +10,7 @@ import NimbleViews
 
 // MARK: - View
 struct SigningOptionsView: View {
-	@State private var _isEntitlementsPickerPresented = false
-	@State private var _entitlementsError: String?
+	@Binding var isEntitlementsPickerPresented: Bool
 	@Binding var options: Options
 	var temporaryOptions: Options?
 	
@@ -197,7 +196,7 @@ struct SigningOptionsView: View {
 			}
 			
 			Button {
-				_isEntitlementsPickerPresented = true
+				isEntitlementsPickerPresented = true
 			} label: {
 				Label(
 					options.appEntitlementsFile == nil
@@ -211,39 +210,7 @@ struct SigningOptionsView: View {
 		} footer: {
 			Text("File entitlements riêng (.plist / .entitlements hoặc file không có đuôi). Khi ký, KORA lấy hồ sơ chứng chỉ làm luật rồi gộp thêm quyền trong file này.")
 		}
-		.sheet(isPresented: $_isEntitlementsPickerPresented) {
-			FileImporterRepresentableView(
-				allowedContentTypes: [.xmlPropertyList, .plist, .entitlements, .data],
-				onDocumentsPicked: { urls in
-					guard let selectedFileURL = urls.first else { return }
-					
-					// Kiểm tra trước khi lưu: phải là plist dạng Dictionary (key → giá trị)
-					let data = try? Data(contentsOf: selectedFileURL)
-					let dict = (data.flatMap {
-						try? PropertyListSerialization.propertyList(from: $0, options: [], format: nil)
-					}) as? [String: Any]
-					
-					guard let dict, !dict.isEmpty else {
-						_entitlementsError = "File không dùng được: cần plist dạng Dictionary (key → giá trị). File hiện tại không đổi."
-						return
-					}
-					
-					FileManager.default.moveAndStore(selectedFileURL, with: "FeatherEntitlement") { url in
-						options.appEntitlementsFile = url
-					}
-				}
-			)
-			.ignoresSafeArea()
-		}
-		.alert("Entitlements", isPresented: Binding(
-			get: { _entitlementsError != nil },
-			set: { if !$0 { _entitlementsError = nil } }
-		)) {
-			Button("OK", role: .cancel) { _entitlementsError = nil }
-		} message: {
-			Text(_entitlementsError ?? "")
-		}
-		
+
 		NBSection(.localized("Experiments")) {			
 			_toggle(
 				.localized("Replace Substrate with ElleKit"),

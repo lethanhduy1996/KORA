@@ -42,7 +42,6 @@ struct LibraryView: View {
     }
 	
 	
-	@Namespace private var _namespace
 	
 	// horror
 	private func filteredAndSortedApps<T>(from apps: FetchedResults<T>) -> [T] where T: NSManagedObject & AppInfoPresentable {
@@ -118,7 +117,6 @@ struct LibraryView: View {
 								selectedInstallAppPresenting: $_selectedInstallAppPresenting,
 								selectedAppUUIDs: $_selectedAppUUIDs
 							)
-							.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
 						}
 					}
 				}
@@ -133,7 +131,6 @@ struct LibraryView: View {
 								selectedInstallAppPresenting: $_selectedInstallAppPresenting,
 								selectedAppUUIDs: $_selectedAppUUIDs
 							)
-							.compatMatchedTransitionSource(id: app.uuid ?? "", ns: _namespace)
 						}
                         .onMove(perform: moveProject)
                         .moveDisabled(!_searchText.isEmpty)
@@ -253,7 +250,6 @@ struct LibraryView: View {
 			}
 			.fullScreenCover(item: $_selectedSigningAppPresenting) { app in
 				SigningView(app: app.base)
-					.compatNavigationTransition(id: app.base.uuid ?? "", ns: _namespace)
 			}
             .sheet(isPresented: $_isDownloadingPresenting) {
                 KoraLinkSheet(folder: URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true), autoImport: true) { saved, auto in

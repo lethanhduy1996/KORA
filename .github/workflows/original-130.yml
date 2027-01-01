@@ -1,9 +1,9 @@
-name: KORA IPA 1.5
+name: KORA 1.5 - file picker and provisioning
 
 on:
   workflow_dispatch:
   push:
-    branches: [build/kora-15-0101]
+    branches: [build/kora-15-picker-profile-0101]
 
 permissions:
   contents: read
@@ -14,14 +14,14 @@ concurrency:
 
 jobs:
   build-ios:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           submodules: recursive
-      - name: Verify original ZIP contents
+      - name: Verify KORA source files
         run: |
           python3 - <<'PY'
           import hashlib,subprocess
@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == 'e1cc0d80b50dd384fd98437f2ff1186b3c60a7632c520566b77c9db399f4c31c', 'Unexpected changes in project files'
+          assert actual == '54ff42ad81ba0206c3d87dbb34ce75ae1331fde1a92852fe5aa05388f62cc889', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |
@@ -79,9 +79,19 @@ jobs:
           assert not missing, missing
           print(f'Vietnamese localization: {len(catalog["strings"])} keys')
           PY
+      - name: Check picker and embedded profile
+        run: |
+          python3 scripts/prepare_zsign.py
+          bash .github/check-profile-picker.sh
       - name: Build iPhone IPA
         run: |
-          make iphoneos
+          set -eo pipefail
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=HTTP/1.1
+          for attempt in 1 2 3; do
+            if make iphoneos 2>&1 | tee "$RUNNER_TEMP/kora-build.log"; then break; fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eiq 'could not resolve package dependencies|failed to clone|timed out|connection reset by peer|curl: .[0-9]+.' "$RUNNER_TEMP/kora-build.log"; then exit 1; fi
+            sleep 5
+          done
           test -s packages/Feather.ipa
           mv packages/Feather.ipa packages/KORA.ipa
       - name: Verify IPA

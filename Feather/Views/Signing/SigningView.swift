@@ -124,6 +124,7 @@ struct SigningView: View {
 
     @State private var _temporaryOptions: Options = OptionsManager.shared.options
     @State private var _temporaryCertificate: Int
+    @State private var showEntitlementsPicker = false
     @State private var _isAltPickerPresenting = false
     @State private var _isFilePickerPresenting = false
     @State private var _isImagePickerPresenting = false
@@ -496,10 +497,15 @@ extension SigningView {
             NavigationLink {
                 Form {
                     SigningOptionsView(
+                        isEntitlementsPickerPresented: $showEntitlementsPicker,
                         options: $_temporaryOptions,
                         temporaryOptions: _optionsManager.options
                     )
                 }
+                .modifier(KoraEntitlementsImporter(
+                    isPresented: $showEntitlementsPicker,
+                    selection: $_temporaryOptions.appEntitlementsFile
+                ))
                 .navigationTitle(.localized("Properties"))
             } label: {
                 KoraRowLabel(title: .localized("Properties"), symbol: "doc.text", tint: .gray)

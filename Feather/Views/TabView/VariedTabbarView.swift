@@ -80,7 +80,7 @@ final class KoraFileSelection: Identifiable {
 }
 
 struct VariedTabbarView: View {
-    @AppStorage("Kora.season") private var season = KoraSeason.winter
+    @AppStorage("Kora.season.v2") private var season = KoraSeason.sakura
     @Environment(\.colorScheme) private var scheme
     @State private var selection: KoraTab = .overview
     @State private var pickingProject = false
@@ -108,14 +108,10 @@ struct VariedTabbarView: View {
                 .tabItem { Label(KoraTab.settings.title, systemImage: KoraTab.settings.icon) }
                 .tag(KoraTab.settings)
         }
+        .environment(\.defaultMinListRowHeight, 38)
         .onChange(of: selection) { tab in if tab != .home { pickingProject = false } }
         .overlay {
-            if season == .winter {
-                KoraSnowfall()
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            } else if season == .aurora || season == .stars {
+            if season != .classic {
                 KoraCelestialLayer(season: season)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
@@ -187,7 +183,7 @@ private struct KoraHomeView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Tìm tệp hoặc thư mục", text: $search).autocorrectionDisabled()
@@ -195,7 +191,7 @@ private struct KoraHomeView: View {
                         Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
                     }
                 }
-                .padding(10).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 11))
+                .padding(.horizontal, 9).padding(.vertical, 7).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 9))
                 .padding(.horizontal)
                 if busy { ProgressView("Đang xử lý tệp…").font(.footnote) }
                 if let source = moving, !readOnly {
@@ -326,7 +322,7 @@ private struct KoraHomeView: View {
         let metadata = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let size = ByteCountFormatter.string(fromByteCount: Int64(metadata?.fileSize ?? 0), countStyle: .file)
         let date = metadata?.contentModificationDate?.formatted(date: .numeric, time: .shortened) ?? ""
-        return HStack(spacing: 12) {
+        return HStack(spacing: 9) {
             Button {
                 if choosing {
                     if path.isEmpty && managed(url) { return }
@@ -338,16 +334,16 @@ private struct KoraHomeView: View {
                     inspection = KoraInspection(url: url)
                 } else { preview = url }
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 9) {
                     if choosing && !(path.isEmpty && managed(url)) { Image(systemName: chosen.contains(url) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
                     Image(systemName: folder ? "folder.fill" : (package(url) ? "app.fill" : "doc.fill"))
-                        .font(.system(size: 32)).foregroundStyle(folder ? Color.cyan : Color.accentColor).frame(width: 40)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(titleForFile(url)).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                        Text(folder ? date : size + " · " + date).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.system(size: 25)).foregroundStyle(folder ? Color.cyan : Color.accentColor).frame(width: 31)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(titleForFile(url)).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        Text(folder ? date : size + " · " + date).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                }.frame(minHeight: 46).contentShape(Rectangle())
+                }.frame(minHeight: 36).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if !choosing {
                 if pickingProject && package(url) && !folder {
@@ -524,39 +520,45 @@ private struct KoraFileShare: UIViewControllerRepresentable {
 }
 
 enum KoraSeason: String, CaseIterable {
-    case winter, aurora, stars, classic
+    case sakura, aurora, stars, neon, classic
 
     var title: String {
         switch self {
-        case .winter: return "Noel"
+        case .sakura: return "Hoa đào"
         case .aurora: return "Cực quang"
         case .stars: return "Đêm sao"
+        case .neon: return "Neon"
         case .classic: return "Giao diện gốc"
         }
     }
     var symbol: String {
         switch self {
-        case .winter: return "snowflake"
+        case .sakura: return "camera.macro"
         case .aurora: return "mountain.2.fill"
         case .stars: return "moon.stars.fill"
+        case .neon: return "sparkles"
         case .classic: return "paintpalette"
         }
     }
     func accent(_ dark: Bool) -> Color {
         switch self {
-        case .winter: return dark ? Color(red: 1, green: 0.29, blue: 0.38) : Color(red: 0.78, green: 0.08, blue: 0.21)
+        case .sakura: return dark ? Color(red: 1, green: 0.62, blue: 0.76) : Color(red: 0.78, green: 0.16, blue: 0.40)
         case .aurora: return dark ? .mint : Color(red: 0.02, green: 0.44, blue: 0.52)
         case .stars: return dark ? Color(red: 0.74, green: 0.68, blue: 1) : .indigo
+        case .neon: return dark ? Color(red: 0.45, green: 0.95, blue: 1) : Color(red: 0.36, green: 0.10, blue: 0.72)
         case .classic: return .blue
         }
     }
     func colors(_ second: Bool) -> [Color] {
         switch self {
-        case .winter:
-            return second ? [Color(red:0.45,green:0.04,blue:0.12), Color(red:0.72,green:0.09,blue:0.18)] :
-                [Color(red:0.01,green:0.18,blue:0.19), Color(red:0.01,green:0.42,blue:0.31)]
+        case .sakura:
+            return second ? [Color(red:0.93,green:0.52,blue:0.66), Color(red:0.72,green:0.24,blue:0.45)] :
+                [Color(red:1.00,green:0.66,blue:0.78), Color(red:0.83,green:0.34,blue:0.55)]
         case .aurora: return [Color(red:0.03,green:0.12,blue:0.26), second ? .indigo : Color(red:0,green:0.34,blue:0.39)]
         case .stars: return [Color(red:0.05,green:0.06,blue:0.21), Color(red:0.26,green:0.18,blue:0.5)]
+        case .neon:
+            return second ? [Color(red:0.06,green:0.03,blue:0.16), Color(red:0.42,green:0.10,blue:0.62)] :
+                [Color(red:0.03,green:0.14,blue:0.24), Color(red:0.05,green:0.52,blue:0.70)]
         case .classic: return [Color.gray, Color.gray]
         }
     }
@@ -570,7 +572,7 @@ struct KoraSky: View {
     }
 }
 
-// A single transparent scene across tab changes. Buttons keep their static gradients.
+// Một lớp trong suốt dùng chung, không nhận chạm, vẽ hiệu ứng nền cho từng giao diện.
 private struct KoraCelestialLayer: View {
     let season: KoraSeason
     @AppStorage("Kora.motion") private var motion = true
@@ -587,12 +589,21 @@ private struct KoraCelestialLayer: View {
                     guard w > 1, h > 1 else { return }
                     let t = tick.date.timeIntervalSinceReferenceDate
                     let dark = scheme == .dark
-                    if season == .aurora {
+                    switch season {
+                    case .aurora:
                         ribbons(&context, w, h, t, dark)
-                    } else {
+                        lights(&context, w, h, t, dark)
+                    case .stars:
                         meteors(&context, w, h, t, dark)
+                        lights(&context, w, h, t, dark)
+                    case .sakura:
+                        petals(&context, w, h, t, dark)
+                        lights(&context, w, h, t, dark)
+                    case .neon:
+                        glow(&context, w, h, t, dark)
+                    case .classic:
+                        break
                     }
-                    lights(&context, w, h, t, dark)
                 }
             }
         }
@@ -626,7 +637,16 @@ private struct KoraCelestialLayer: View {
     private func lights(_ ctx: inout GraphicsContext, _ w: Double, _ h: Double, _ t: Double, _ dark: Bool) {
         let stars = season == .stars
         let count = Int(min(125.0, w * h / (stars ? 4700.0 : 9500.0)))
-        let tint: Color = dark ? .white : (stars ? .indigo : .teal)
+        let tint: Color
+        if dark {
+            tint = .white
+        } else if stars {
+            tint = .indigo
+        } else if season == .sakura {
+            tint = Color(red: 0.86, green: 0.42, blue: 0.58)
+        } else {
+            tint = .teal
+        }
         for i in 0..<count {
             let n = Double(i + 1)
             let x = (n * 0.618034).truncatingRemainder(dividingBy: 1) * w
@@ -667,41 +687,85 @@ private struct KoraCelestialLayer: View {
             ctx.fill(Path(ellipseIn: dot), with: .color(tint.opacity(0.8)))
         }
     }
+
+    /// Cánh hoa đào rơi, chao lượn và tự xoay.
+    private func petals(_ ctx: inout GraphicsContext, _ w: Double, _ h: Double, _ t: Double, _ dark: Bool) {
+        let tint: Color = dark ? Color(red: 1, green: 0.72, blue: 0.83) : Color(red: 0.93, green: 0.42, blue: 0.60)
+        let count = Int(min(34.0, max(12.0, w * h / 26000.0)))
+        for i in 0..<count {
+            let n = Double(i + 1)
+            let speed = 15.0 + (n * 11.31).truncatingRemainder(dividingBy: 22)
+            let offset = (n * 0.6180339).truncatingRemainder(dividingBy: 1)
+            let drift = 26 * sin(t * 0.5 + n * 1.7)
+            let x = offset * (w + 40) - 20 + drift
+            let y = (t * speed + n * 97.3).truncatingRemainder(dividingBy: h + 40) - 20
+            let depth = (n * 0.371).truncatingRemainder(dividingBy: 1)
+            let scale = 3.0 + depth * 3.4
+            var petal = ctx
+            petal.translateBy(x: x, y: y)
+            petal.rotate(by: .radians(t * 0.7 + n * 2.1))
+            var path = Path()
+            path.move(to: .zero)
+            path.addQuadCurve(to: CGPoint(x: 0, y: scale * 1.55), control: CGPoint(x: scale * 1.15, y: scale * 0.78))
+            path.addQuadCurve(to: .zero, control: CGPoint(x: -scale * 1.15, y: scale * 0.78))
+            let alpha = (0.30 + depth * 0.42) * (dark ? 1.0 : 0.66)
+            petal.fill(path, with: .color(tint.opacity(alpha)))
+        }
+    }
+
+    /// Đốm sáng neon trôi lên, có quầng.
+    private func glow(_ ctx: inout GraphicsContext, _ w: Double, _ h: Double, _ t: Double, _ dark: Bool) {
+        let palette: [Color] = dark
+            ? [.cyan, Color(red: 0.66, green: 0.55, blue: 1), Color(red: 1, green: 0.55, blue: 0.86)]
+            : [Color(red: 0.10, green: 0.55, blue: 0.85), Color(red: 0.45, green: 0.25, blue: 0.85), Color(red: 0.85, green: 0.35, blue: 0.65)]
+        let count = Int(min(46.0, max(16.0, w * h / 17000.0)))
+        for i in 0..<count {
+            let n = Double(i + 1)
+            let speed = 6.0 + (n * 7.17).truncatingRemainder(dividingBy: 12)
+            let offset = (n * 0.6180339).truncatingRemainder(dividingBy: 1)
+            let x = offset * w + 18 * sin(t * 0.24 + n * 1.3)
+            let y = h - ((t * speed + n * 71.7).truncatingRemainder(dividingBy: h + 60))
+            let depth = (n * 0.379).truncatingRemainder(dividingBy: 1)
+            let r = 3.0 + depth * 9.0
+            let pulse = 0.55 + 0.45 * sin(t * 1.2 + n)
+            let alpha = (0.14 + 0.30 * pulse) * (dark ? 1.0 : 0.55)
+            let tint = palette[i % palette.count]
+            let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+            let gradient = Gradient(colors: [tint.opacity(alpha), tint.opacity(alpha * 0.35), tint.opacity(0)])
+            ctx.fill(Path(ellipseIn: rect), with: .radialGradient(gradient, center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r))
+        }
+    }
 }
 
 struct KoraSeasonButton: ButtonStyle {
-    @AppStorage("Kora.season") private var season = KoraSeason.winter
+    @AppStorage("Kora.season.v2") private var season = KoraSeason.sakura
     var second = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.horizontal, 5)
-            .frame(minHeight: 46)
+            .frame(minHeight: 44)
             .foregroundStyle(season == .classic ? Color.blue : Color.white)
             .background {
                 if season == .classic { Color.blue.opacity(0.10) }
-                else if season == .winter { Color(red: 0.81, green: 0.10, blue: 0.23) }
                 else { KoraSky(season: season, second: second) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.68 : 1)
     }
 }
 
 struct KoraSeasonSettings: View {
-    @AppStorage("Kora.season") private var season = KoraSeason.winter
+    @AppStorage("Kora.season.v2") private var season = KoraSeason.sakura
     @AppStorage("Kora.motion") private var motion = true
     @Environment(\.accessibilityReduceMotion) private var reduce
     var body: some View {
         Section {
             if season != .classic {
                 Label(season.title, systemImage: season.symbol)
-                    .font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 66)
-                    .background {
-                        if season == .winter { Color(red: 0.13, green: 0.07, blue: 0.10) }
-                        else { KoraSky(season: season) }
-                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background { KoraSky(season: season) }
                     .listRowInsets(EdgeInsets())
             }
             Picker("Giao diện", selection: $season) {
@@ -717,67 +781,6 @@ struct KoraSeasonSettings: View {
     }
 }
 
-
-// Keep one continuous, non-interactive layer above the tab container.
-private struct KoraSnowfall: View {
-    @AppStorage("Kora.motion") private var motion = true
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(\.scenePhase) private var phase
-    @Environment(\.colorScheme) private var scheme
-
-    private static let crystal: Path = {
-        var path = Path()
-        for arm in 0..<6 {
-            let angle = Double(arm) * Double.pi / 3
-            let dx = cos(angle), dy = sin(angle)
-            path.move(to: .zero)
-            path.addLine(to: CGPoint(x: dx, y: dy))
-            for side in [-0.24, 0.24] {
-                path.move(to: CGPoint(x: dx * 0.52, y: dy * 0.52))
-                path.addLine(to: CGPoint(x: dx * 0.77 - dy * side, y: dy * 0.77 + dx * side))
-            }
-        }
-        return path
-    }()
-
-    var body: some View {
-        if motion && !reduce && phase == .active {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tick in
-                Canvas { context, size in
-                    let time = tick.date.timeIntervalSinceReferenceDate
-                    let w = Double(size.width), h = Double(size.height)
-                    guard w > 1 && h > 1 else { return }
-                    let dark = scheme == .dark
-                    let color = dark ? Color.white : Color(red: 0.19, green: 0.43, blue: 0.63)
-                    let count = min(80, Int(w * h / 8500))
-                    for i in 0..<count {
-                        let n = Double(i)
-                        let speed = 24.0 + (n * 17.73).truncatingRemainder(dividingBy: 36)
-                        let offset = (n * 0.6180339).truncatingRemainder(dividingBy: 1)
-                        let x = offset * w + 11 * sin(time * 0.62 + n * 2.4)
-                        let y = (time * speed + n * 139.6).truncatingRemainder(dividingBy: h + 24) - 12
-                        let depth = (n * 0.371).truncatingRemainder(dividingBy: 1)
-                        let alpha = (0.27 + depth * 0.39) * (dark ? 1.0 : 0.52)
-                        if i.isMultiple(of: 5) {
-                            var flake = context
-                            let radius = 4.0 + depth * 2.8
-                            flake.translateBy(x: x, y: y)
-                            flake.rotate(by: .radians(time * 0.32 + n))
-                            flake.scaleBy(x: radius, y: radius)
-                            flake.stroke(Self.crystal, with: .color(color.opacity(alpha)), lineWidth: 0.78 / radius)
-                        } else {
-                            let radius = 2.0 + depth * 2.8
-                            let center = CGPoint(x: x, y: y)
-                            let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-                            let gradient = Gradient(colors: [color.opacity(alpha), color.opacity(alpha * 0.52), color.opacity(0)])
-                            context.fill(Path(ellipseIn: rect), with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: radius))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 private final class KoraStreamDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -112,8 +112,8 @@ struct KoraImportQueueView: View {
     }
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
                 if queue.busy {
                     ProgressView()
                 }
@@ -132,11 +132,11 @@ struct KoraImportQueueView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 
     private func row(_ item: KoraQueueItem) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(systemName: symbol(for: item.stage))
                 .foregroundStyle(tint(for: item.stage))
                 .frame(width: 22)

@@ -62,8 +62,8 @@ struct KoraDashboardView: View {
                     activityBlock
                 }
                 .padding(.horizontal, KoraMetrics.gutter)
-                .padding(.top, 6)
-                .padding(.bottom, 28)
+                .padding(.top, 2)
+                .padding(.bottom, 16)
             }
             .background(KoraPalette.canvas)
             .navigationTitle(.localized("Overview"))
@@ -118,26 +118,26 @@ struct KoraDashboardView: View {
 
     private var hero: some View {
         KoraHeroCard {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(greeting)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.60))
                         .textCase(.uppercase)
                         .tracking(0.6)
                     Text("KORA")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .font(.system(size: 21, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                     Text(.localized("Sign, install and manage your apps in one place."))
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(Color.white.opacity(0.72))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                KoraMarkBadge(size: 46)
+                KoraMarkBadge(size: 36)
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 KoraStatusChip(
                     text: String.localized("%lld certificates", arguments: certificates.count),
                     tint: certificates.isEmpty ? .orange : .green
@@ -161,8 +161,8 @@ struct KoraDashboardView: View {
 
     private var metrics: some View {
         LazyVGrid(
-            columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
-            spacing: 12
+            columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)],
+            spacing: 9
         ) {
             KoraMetricTile(
                 title: .localized("Total signed"),
@@ -225,21 +225,21 @@ struct KoraDashboardView: View {
 
             if let cert = nextCertificate {
                 let info = cert.expiration?.expirationInfo()
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     KoraProgressRing(
                         progress: ringProgress(for: cert),
                         tint: info?.color ?? KoraPalette.accent,
-                        lineWidth: 6,
-                        size: 56,
+                        lineWidth: 5,
+                        size: 44,
                         label: daysLabel(for: cert)
                     )
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(cert.nickname ?? (cert.uuid.map { String($0.prefix(8)) } ?? "KORA"))
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .lineLimit(1)
                         if let expiration = cert.expiration {
                             Text(String.localized("Expires %@", arguments: shortDate(expiration)))
-                                .font(.system(size: 12))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         if cert.isDefault == true {
@@ -264,7 +264,7 @@ struct KoraDashboardView: View {
                     String.localized("%lld certificate(s) expired or revoked", arguments: expiredCount),
                     systemImage: "exclamationmark.triangle.fill"
                 )
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.orange)
             }
 
@@ -307,11 +307,11 @@ struct KoraDashboardView: View {
     // MARK: - Thao tác nhanh
 
     private var quickActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             KoraCardTitle(title: .localized("Quick actions"), symbol: "bolt.fill")
             LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                spacing: 10
+                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                spacing: 8
             ) {
                 KoraQuickTile(title: .localized("Import IPA"), symbol: "square.and.arrow.down", tint: .blue) {
                     route = .pick
@@ -346,13 +346,13 @@ struct KoraDashboardView: View {
             ProgressView(value: queueProgress)
                 .tint(KoraPalette.accent)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 if queue.busy {
                     ProgressView()
                         .progressViewStyle(.circular)
                 }
                 Text(.localized("Importing…"))
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .opacity(queue.busy ? 1 : 0)
                 Spacer(minLength: 0)
@@ -434,26 +434,26 @@ struct KoraDashboardView: View {
                 let list = events
                 VStack(spacing: 0) {
                     ForEach(list) { event in
-                        HStack(spacing: 12) {
-                            KoraIconBadge(symbol: event.symbol, tint: event.tint, size: 30)
-                            VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 9) {
+                            KoraIconBadge(symbol: event.symbol, tint: event.tint, size: 25)
+                            VStack(alignment: .leading, spacing: 1) {
                                 Text(event.name)
-                                    .font(.system(size: 14, weight: .medium))
+                                    .font(.system(size: 13, weight: .medium))
                                     .lineLimit(1)
                                 Text("\(event.detail) · \(relative(event.date))")
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
-                            Spacer(minLength: 8)
+                            Spacer(minLength: 6)
                             Text(event.identifier ?? "")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 10, design: .monospaced))
                                 .foregroundStyle(.tertiary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                                .frame(maxWidth: 96, alignment: .trailing)
+                                .frame(maxWidth: 78, alignment: .trailing)
                         }
-                        .padding(.vertical, 9)
+                        .padding(.vertical, 6)
 
                         if event.id != list.last?.id {
                             KoraSeparator()

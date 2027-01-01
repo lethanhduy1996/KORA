@@ -30,63 +30,63 @@ private struct KoraSignResultSheet: View {
     let onSecondary: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 13) {
             ZStack {
                 Circle()
                     .fill(Color.green.opacity(0.14))
-                    .frame(width: 66, height: 66)
+                    .frame(width: 54, height: 54)
                 Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 30, weight: .semibold))
+                    .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(.green)
             }
-            .padding(.top, 22)
+            .padding(.top, 16)
 
-            VStack(spacing: 5) {
+            VStack(spacing: 3) {
                 Text(.localized("Signing completed"))
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                 Text(app.name ?? String.localized("Unknown"))
-                    .font(.system(size: 13))
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
 
-            KoraCardBox(padding: 14) {
+            KoraCardBox(padding: 11) {
                 HStack {
                     Text(.localized("Duration"))
-                        .font(.system(size: 13))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(String(format: "%.1f s", result.duration))
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                 }
                 KoraSeparator()
                 HStack {
                     Text(.localized("Finished at"))
-                        .font(.system(size: 13))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(KoraFormat.date(result.finishedAt))
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                 }
                 if let certificate = result.certificate {
                     KoraSeparator()
                     HStack {
                         Text(.localized("Certificate"))
-                            .font(.system(size: 13))
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(certificate)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .lineLimit(1)
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 13)
 
             Spacer(minLength: 0)
 
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 KoraPrimaryButton(
                     title: installable ? String.localized("Install now") : String.localized("Done"),
                     symbol: installable ? "arrow.down.circle" : "checkmark"
@@ -101,14 +101,14 @@ private struct KoraSignResultSheet: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { onSecondary() }
                     } label: {
                         Text(.localized("Done"))
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 18)
+            .padding(.horizontal, 13)
+            .padding(.bottom, 12)
         }
         .background(KoraPalette.canvas)
         .presentationDetents([.medium, .large])
@@ -165,15 +165,15 @@ struct SigningView: View {
                     customizationCard
                     advancedCard
                     Text(.localized("The signed IPA is saved to your library."))
-                        .font(.system(size: 11))
+                        .font(.system(size: 10.5))
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 2)
                 }
                 .padding(.horizontal, KoraMetrics.gutter)
-                .padding(.top, 8)
-                .padding(.bottom, 18)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
                 .disabled(_isSigning)
                 .opacity(_isSigning ? 0.65 : 1)
                 .animation(.easeInOut(duration: 0.2), value: _isSigning)
@@ -298,19 +298,19 @@ extension SigningView {
     // MARK: Thông tin gói
 
     private var appCard: some View {
-        KoraCardBox(padding: 18) {
-            HStack(spacing: 14) {
-                iconPreview(size: 62)
-                VStack(alignment: .leading, spacing: 5) {
+        KoraCardBox(padding: 12) {
+            HStack(spacing: 10) {
+                iconPreview(size: 50)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(app.name ?? String.localized("Unknown"))
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
                     Text(app.identifier ?? String.localized("Unknown"))
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         if let version = app.version {
                             KoraPill(text: "v\(version)", tint: KoraPalette.accent)
                         }
@@ -353,42 +353,42 @@ extension SigningView {
             NavigationLink {
                 CertificatesView(selectedCert: $_temporaryCertificate)
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 9) {
                     if let cert = _selectedCert() {
                         let info = cert.expiration?.expirationInfo()
                         KoraIconBadge(
                             symbol: info?.icon ?? "checkmark.seal",
                             tint: info?.color ?? KoraPalette.accent,
-                            size: 34
+                            size: 27
                         )
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(cert.nickname ?? (cert.uuid.map { String($0.prefix(8)) } ?? String.localized("Unknown")))
-                                .font(.system(size: 15, weight: .medium))
+                                .font(.system(size: 13.5, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Text(info?.formatted ?? String.localized("Unknown"))
-                                .font(.system(size: 12))
+                                .font(.system(size: 11))
                                 .foregroundStyle(info?.color ?? Color.secondary)
                                 .lineLimit(1)
                         }
                     } else {
-                        KoraIconBadge(symbol: "exclamationmark.triangle", tint: .orange, size: 34)
-                        VStack(alignment: .leading, spacing: 3) {
+                        KoraIconBadge(symbol: "exclamationmark.triangle", tint: .orange, size: 27)
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(.localized("No Certificate"))
-                                .font(.system(size: 15, weight: .medium))
+                                .font(.system(size: 13.5, weight: .medium))
                                 .foregroundStyle(.primary)
                             Text(.localized("Add a certificate to start signing apps."))
-                                .font(.system(size: 12))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 6)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color(uiColor: .tertiaryLabel))
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -422,23 +422,23 @@ extension SigningView {
                     Label(String.localized("Choose from Photos"), systemImage: "photo")
                 }
             } label: {
-                HStack(spacing: 12) {
-                    iconPreview(size: 40)
-                    VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 9) {
+                    iconPreview(size: 34)
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(.localized("App Icon"))
-                            .font(.system(size: 15))
+                            .font(.system(size: 13.5))
                             .foregroundStyle(.primary)
                         Text(.localized("Custom icon for the signed app"))
-                            .font(.system(size: 12))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 6)
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color(uiColor: .tertiaryLabel))
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
 
@@ -547,17 +547,17 @@ extension SigningView {
     // MARK: Thanh hành động
 
     private var footer: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 7) {
             if _isSigning {
                 TimelineView(.periodic(from: signingStarted, by: 0.5)) { context in
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         ProgressView()
                             .progressViewStyle(.circular)
                         Text(.localized("Signing in progress"))
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                         Spacer(minLength: 0)
                         Text(String(format: "%.1f s", max(0, context.date.timeIntervalSince(signingStarted))))
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
@@ -575,8 +575,8 @@ extension SigningView {
             }
         }
         .padding(.horizontal, KoraMetrics.gutter)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 5)
         .background(.ultraThinMaterial)
         .overlay(alignment: .top) {
             Rectangle()

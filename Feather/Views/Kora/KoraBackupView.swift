@@ -37,7 +37,7 @@ struct KoraBackupView: View {
                     .disabled(busy)
 
                     if busy {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             ProgressView()
                             Text(.localized("Working…")).font(.footnote)
                         }

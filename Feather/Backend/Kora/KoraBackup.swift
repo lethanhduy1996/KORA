@@ -14,7 +14,7 @@ import NimbleExtensions
 enum KoraBackup {
     static let format = "kora-backup"
     static let fileExtension = "kora"
-    static let version = "1.0.0"
+    static let version = "1.1.0"
 
     /// Chỉ những khoá này thuộc về cấu hình KORA và được phép sao lưu.
     static let prefixes = ["Kora.", "kora.", "Feather.", "vietsign.", "signing_options"]

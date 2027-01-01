@@ -37,18 +37,18 @@ struct KoraLicensesView: View {
 
                     VStack(spacing: 0) {
                         ForEach(components) { component in
-                            HStack(spacing: 12) {
+                            HStack(spacing: 9) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(component.name)
-                                        .font(.system(size: 14, weight: .medium))
+                                        .font(.system(size: 13, weight: .medium))
                                     Text(component.role)
-                                        .font(.system(size: 12))
+                                        .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
                                 KoraPill(text: component.license, tint: KoraPalette.accent)
                             }
-                            .padding(.vertical, 9)
+                            .padding(.vertical, 6)
 
                             if component.id != components.last?.id {
                                 KoraSeparator()
@@ -59,16 +59,16 @@ struct KoraLicensesView: View {
 
                 KoraCardBox {
                     Text(String.localized("© %@ KORA. All rights reserved.", arguments: "2026"))
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Text(.localized("Parts of this application are distributed under the GNU General Public License version 3."))
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, KoraMetrics.gutter)
-            .padding(.vertical, 14)
+            .padding(.vertical, 10)
         }
         .background(KoraPalette.canvas)
         .navigationTitle(.localized("Licenses"))

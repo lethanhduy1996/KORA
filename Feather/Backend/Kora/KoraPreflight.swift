@@ -93,8 +93,8 @@ enum KoraPreflight {
 
         // 2. iOS tối thiểu của app so với máy đang chạy
         let minimum = (plist["MinimumOSVersion"] as? String) ?? (plist["LSMinimumSystemVersion"] as? String)
-        if let minimum, let required = osVersion(minimum),
-           let current = osVersion(UIDevice.current.systemVersion) {
+        if let minimum, let required = osVersion(minimum) {
+            let current = osVersion(UIDevice.current.systemVersion) ?? "0"
             if compare(required, current) == .orderedDescending {
                 issues.append(.init(level: .warning, title: "App cần iOS \(minimum) trở lên", detail: "Máy này chạy iOS \(UIDevice.current.systemVersion): cài sẽ báo không tương thích."))
             }

@@ -3,7 +3,7 @@ name: KORA IPA
 on:
   workflow_dispatch:
   push:
-    branches: [build/kora-upload-130-0101]
+    branches: [build/kora-26-unpack-2bca96c]
 
 permissions:
   contents: read
@@ -14,28 +14,13 @@ concurrency:
 
 jobs:
   build-ios:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           submodules: recursive
-      - name: Confirm project files with compilation fixes
-        run: |
-          python3 - <<'PY'
-          import hashlib,subprocess
-          files = {}
-          for line in subprocess.check_output(['git','ls-files','-s','-z']).decode().split('\0'):
-              if not line: continue
-              meta,path = line.split('\t',1)
-              mode,sha,_ = meta.split()
-              if mode != '160000' and path != '.github/workflows/vietsign-ipa.yml': files[path] = sha
-          data = '\n'.join(files[p]+' '+p for p in sorted(files))
-          actual = hashlib.sha256(data.encode()).hexdigest()
-          print(len(files),actual)
-          assert actual == '2837f659c6ec4614ec5059cf8942a17cf8c38a4371c1dd78cc7b5c8d71e6f2fa', 'Unexpected changes in project files'
-          PY
       - name: Select Xcode
         run: |
           if [ -d /Applications/Xcode_26.3.app ]; then

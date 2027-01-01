@@ -167,9 +167,9 @@ struct SigningOptionsView: View {
 				systemImage: "doc.plaintext",
 				isOn: $options.mergeEntitlements,
 				temporaryValue: temporaryOptions?.mergeEntitlements
-			).disabled(options.appEntitlementsFile != nil)
+			)
 		} footer: {
-			Text(.localized("This option merges entitlements with the embedded entitlements from the app you're signing."))
+			Text("Khi ký, ứng dụng luôn nhận đầy đủ quyền (entitlements) từ hồ sơ cấp phép của chứng chỉ, kể cả quyền bạn tự nạp. Bật mục này để gộp thêm quyền dạng mảng có sẵn trong binary gốc của ứng dụng.")
 		}
 		
 		NBSection(.localized("Experiments")) {			

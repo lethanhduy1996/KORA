@@ -35,7 +35,7 @@ struct AboutView: View {
 				HStack {
 					Text(.localized("Designer"))
 					Spacer()
-					Text("MTP Tung")
+					Text("Duy Lê Thành")
 						.foregroundStyle(.secondary)
 				}
 				Link(destination: URL(string: "https://t.me/lethanhduyy")!) {
@@ -52,7 +52,7 @@ struct AboutView: View {
 					Label(String.localized("Licenses & credits"), systemImage: "doc.text")
 				}
 
-				Text(String.localized("© %@ KORA. All rights reserved.", arguments: "2026"))
+				Text(String.localized("© %@ KORA. All rights reserved.", arguments: "2026–2027 · Duy Lê Thành ·"))
 					.font(.footnote)
 					.foregroundStyle(.secondary)
 			} header: {

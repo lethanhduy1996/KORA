@@ -58,7 +58,7 @@ struct KoraLicensesView: View {
                 }
 
                 KoraCardBox {
-                    Text(String.localized("© %@ KORA. All rights reserved.", arguments: "2026"))
+                    Text(String.localized("© %@ KORA. All rights reserved.", arguments: "2026–2027 · Duy Lê Thành ·"))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Text(.localized("Parts of this application are distributed under the GNU General Public License version 3."))

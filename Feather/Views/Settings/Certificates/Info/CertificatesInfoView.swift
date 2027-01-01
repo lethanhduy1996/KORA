@@ -257,7 +257,7 @@ private struct KoraCertificateAudit: View {
 }
 
 // BEGIN KORA BUNDLE RULE
-struct KoraBundleRule {
+private struct KoraBundleRule {
     let pattern: String
     var wildcard: Bool { pattern.hasSuffix("*") }
 

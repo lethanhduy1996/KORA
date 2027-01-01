@@ -1,99 +1,62 @@
 //
 //  AboutView.swift
-//  Feather
+//  KORA
 //
-//  Created by samara on 30.04.2025.
+//  Thông tin ứng dụng: phiên bản, nhà thiết kế, pháp lý.
 //
 
 import SwiftUI
 import NimbleViews
 import NimbleJSON
 
-// MARK: - Extension: Model
-extension AboutView {
-	struct CreditsModel: Codable, Hashable {
-		let name: String?
-		let desc: String?
-		let github: String
-	}
-}
-
 // MARK: - View
 struct AboutView: View {
-	@State private var _credits: [CreditsModel] = [
-		.init(name: "C", desc: "Developer", github: "claration"),
-		.init(name: "Asami", desc: "Developer", github: "Nyasami"),
-		.init(name: "Lakhan Lothiyi", desc: "AltStore Repositories", github: "llsc12"),
-	]
-	
-	
+
 	// MARK: Body
 	var body: some View {
 		NBList(.localized("About")) {
 			Section {
-				VStack {
+				VStack(spacing: 8) {
 					FRAppIconView(size: 72)
-					
+
 					Text(Bundle.main.name)
-						.font(.largeTitle)
-						.bold()
-						.foregroundStyle(Color.accentColor)
-					
-					HStack(spacing: 4) {
-						Text(.localized("Version"))
-						Text(Bundle.main.version)
-					}
-					.font(.footnote)
-					.foregroundStyle(.secondary)
+						.font(.title.weight(.bold))
+
+					Text(String.localized("Version %@", arguments: Bundle.main.version))
+						.font(.footnote)
+						.foregroundStyle(.secondary)
 				}
+				.padding(.vertical, 6)
 			}
 			.frame(maxWidth: .infinity)
 			.listRowBackground(EmptyView())
-			
-            Section("Thiết kế KORA") {
-                LabeledContent("Nhà thiết kế", value: "MTP Tung")
-                Link(destination: URL(string: "https://t.me/lethanhduyy")!) {
-                    Label("@lethanhduyy", systemImage: "paperplane.fill")
-                }
-                Text("KORA được phát triển dựa trên Feather, theo giấy phép GPL-3.0.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
 
-			NBSection("Tác giả mã nguồn gốc") {
-				ForEach(_credits, id: \.github) { credit in
-					_credit(name: credit.name, desc: credit.desc, github: credit.github)
+			Section {
+				HStack {
+					Text(.localized("Designer"))
+					Spacer()
+					Text("Duy Lê Thành")
+						.foregroundStyle(.secondary)
 				}
-				.transition(.slide)
+				Link(destination: URL(string: "https://t.me/lethanhduyy")!) {
+					Label("@lethanhduyy", systemImage: "paperplane.fill")
+				}
+			} header: {
+				Text(.localized("Design"))
 			}
-			
 
-		}
-	}
-}
+			Section {
+				NavigationLink {
+					KoraLicensesView()
+				} label: {
+					Label(String.localized("Licenses & credits"), systemImage: "doc.text")
+				}
 
-// MARK: - Extension: view
-extension AboutView {
-	@ViewBuilder
-	private func _credit(
-		name: String?,
-		desc: String?,
-		github: String
-	) -> some View {
-		Button {
-			UIApplication.open("https://github.com/\(github)")
-		} label: {
-			HStack {
-				FRIconCellView(
-					title: name ?? github,
-					subtitle: desc ?? "",
-					iconUrl: URL(string: "https://github.com/\(github).png")!,
-					size: 45,
-					isCircle: true
-				)
-				
-				Image(systemName: "arrow.up.right")
-					.foregroundColor(.secondary.opacity(0.65))
+				Text(String.localized("© %@ KORA. All rights reserved.", arguments: "2026–2027 · Duy Lê Thành ·"))
+					.font(.footnote)
+					.foregroundStyle(.secondary)
+			} header: {
+				Text(.localized("Legal"))
 			}
 		}
 	}

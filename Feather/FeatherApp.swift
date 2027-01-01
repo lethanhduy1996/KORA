@@ -31,6 +31,9 @@ struct FeatherApp: App {
             "kora.install.edgeBase": ServerInstaller.koraDefaultEdgeBase,
             "Feather.serverMethod": 1
         ])
+
+        KoraNotify.shared.install()
+        KoraLog.info("app", "khởi động KORA")
     }
 
 	@UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -38,6 +41,7 @@ struct FeatherApp: App {
 	let heartbeat = HeartbeatManager.shared
 	
 	@StateObject var downloadManager = DownloadManager.shared
+	@StateObject private var languageStore = KoraLanguageStore.shared
 	@State private var webClaimCode: String?
 	@State private var webClaimEndpoint: URL?
 	@State private var webClaimConfirm = false
@@ -55,8 +59,9 @@ struct FeatherApp: App {
 					.environment(\.managedObjectContext, storage.context)
 					.onOpenURL(perform: _handleURL)
 					.transition(.move(edge: .top).combined(with: .opacity))
+					.id(languageStore.language.rawValue)
 			}
-			.environment(\.locale, Locale(identifier: "vi"))
+			.environment(\.locale, languageStore.language.locale)
 			.alert("Nhận chứng chỉ từ web", isPresented: $webClaimConfirm) {
 				Button("Hủy", role: .cancel) {
 					webClaimCode = nil
@@ -183,6 +188,16 @@ struct FeatherApp: App {
 				
 				FR.exportCertificateAndOpenUrl(using: callbackTemplate)
 			}
+			/// feather://import-shared  (tệp Share Extension đưa vào App Group)
+			if url.host == "import-shared" {
+				let files = KoraWidgetBridge.drainSharedFiles()
+				guard !files.isEmpty else { return }
+				Task { @MainActor in
+					KoraImportQueue.shared.add(files)
+					KoraLog.info("share", "nhận \(files.count) tệp từ Share Extension")
+				}
+				return
+			}
 			/// feather://source/<url>
 			if let fullPath = url.validatedScheme(after: "/source/") {
 				FR.handleSource(fullPath) { }
@@ -203,7 +218,7 @@ struct FeatherApp: App {
 				)
 			}
 		} else {
-			if ["ipa","tipa"].contains(url.pathExtension.lowercased()) {
+			if url.pathExtension == "ipa" || url.pathExtension == "tipa" {
 				if FileManager.default.isFileFromFileProvider(at: url) {
 					guard url.startAccessingSecurityScopedResource() else { return }
 					FR.handlePackageFile(url) { _ in }
@@ -378,9 +393,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 			}()
 			let dataCache = try? DataCache(name: "thewonderofyou.Feather.datacache") // disk cache
 			let imageCache = Nuke.ImageCache() // memory cache
-			KoraImageStore.disk = dataCache
-            KoraImageStore.memory = imageCache
-            dataCache?.sizeLimit = 500 * 1024 * 1024
+			dataCache?.sizeLimit = 500 * 1024 * 1024
 			imageCache.costLimit = 100 * 1024 * 1024
 			$0.dataCache = dataCache
 			$0.imageCache = imageCache

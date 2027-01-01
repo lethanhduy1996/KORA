@@ -9,7 +9,6 @@ import SwiftUI
 import NimbleViews
 import UIKit
 import Darwin
-import Nuke
 import IDeviceSwift
 
 // MARK: - View
@@ -96,8 +95,7 @@ struct SettingsView: View {
 				_designer()
                 
 				Section {
-					KoraImageCacheRow()
-                    NavigationLink(destination: ResetView()) {
+					NavigationLink(destination: ResetView()) {
 						Label(.localized("Reset"), systemImage: "trash")
 					}
 				} footer: {
@@ -140,47 +138,4 @@ extension SettingsView {
 			Text(.localized("All of the apps files are contained in the documents directory, here are some quick links to these."))
 		}
 	}
-}
-
-
-enum KoraImageStore {
-    static var disk: DataCache?
-    static var memory: Nuke.ImageCache?
-}
-struct KoraImageCacheRow: View {
-    @State private var bytes: Int?
-    @State private var confirm = false
-    @State private var busy = false
-    var body: some View {
-        Button {
-            confirm = true
-        } label: {
-            HStack {
-                Label("Dọn bộ đệm ảnh", systemImage: "photo.stack")
-                Spacer()
-                if busy { ProgressView() }
-                else if let bytes {
-                    Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .disabled(busy)
-        .task { await measure() }
-        .confirmationDialog("Chỉ xóa ảnh trong bộ đệm. Dự án, chứng chỉ và tệp đã nhập được giữ nguyên.", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Dọn bộ đệm ảnh", role: .destructive) {
-                busy = true
-                KoraImageStore.memory?.removeAll()
-                let cache = KoraImageStore.disk
-                Task {
-                    await Task.detached(priority: .utility) { cache?.removeAll(); cache?.flush() }.value
-                    await measure()
-                    busy = false
-                }
-            }
-        }
-    }
-    private func measure() async {
-        let cache = KoraImageStore.disk
-        bytes = await Task.detached(priority: .utility) { cache?.totalSize }.value
-    }
 }

@@ -14,10 +14,7 @@ struct LibraryCellView: View {
 	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
 	@Environment(\.editMode) private var editMode
 	@ObservedObject private var updateManager = UpdateManager.shared
-	@State private var showRights = false
-    @State private var backingUp = false
-    @State private var backupNote = ""
-    @State private var _signedUpdateConfirmation: AppUpdate?
+	@State private var _signedUpdateConfirmation: AppUpdate?
 	@State private var _isSignedUpdateConfirmationPresented = false
 
 	var certInfo: Date.ExpirationInfo? {
@@ -111,14 +108,7 @@ struct LibraryCellView: View {
 				_actions(for: app)
 			}
 		}
-		.overlay(alignment: .trailing) { if backingUp { ProgressView().padding(6).background(.regularMaterial, in: Circle()) } }
-        .alert("Sao lưu dự án", isPresented: Binding(get: { !backupNote.isEmpty }, set: { if !$0 { backupNote = "" } })) {
-            Button("Đóng") { backupNote = "" }
-        } message: { Text(backupNote) }
-        .sheet(isPresented: $showRights) {
-            KoraRightsReview(root: Storage.shared.getAppDirectory(for: app), signed: app.isSigned)
-        }
-        .contextMenu {
+		.contextMenu {
 			if !isEditing {
 				_contextActions(for: app)
 				Divider()
@@ -160,23 +150,7 @@ struct LibraryCellView: View {
 
 // MARK: - Extension: View
 extension LibraryCellView {
-	private func backupProject() {
-        guard !backingUp, let root = Storage.shared.getAppDirectory(for: app) else { return }
-        backingUp = true
-        Task {
-            defer { backingUp = false }
-            do {
-                let output = try await Task.detached(priority: .userInitiated) {
-                    let folder = URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true)
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    return try KoraDisk.compress([root], into: folder, project: true)
-                }.value
-                backupNote = "Đã lưu \(output.lastPathComponent) vào Tệp KORA. Chọn Nhập trên tệp IPA để khôi phục ứng dụng. Cài đặt ký và chứng chỉ riêng không được sao lưu."
-            } catch { backupNote = error.localizedDescription }
-        }
-    }
-
-    private func _appIcon(for app: AppInfoPresentable) -> some View {
+	private func _appIcon(for app: AppInfoPresentable) -> some View {
 		FRAppIconView(app: app, size: 44)
 			.overlay(alignment: .topTrailing) {
 				if updateManager.update(for: app) != nil {
@@ -204,11 +178,7 @@ extension LibraryCellView {
 	
 	@ViewBuilder
 	private func _contextActions(for app: AppInfoPresentable) -> some View {
-		if !app.isSigned {
-            Button("Sao lưu thành IPA", systemImage: "archivebox") { backupProject() }.disabled(backingUp)
-        }
-        Button(app.isSigned ? "Đối chiếu quyền" : "Quyền ứng dụng gốc", systemImage: "checklist") { showRights = true }
-        Button(.localized("Get Info"), systemImage: "info.circle") {
+		Button(.localized("Get Info"), systemImage: "info.circle") {
 			selectedInfoAppPresenting = AnyApp(base: app)
 		}
 	}
@@ -309,66 +279,4 @@ extension LibraryCellView {
 			sourceProvenance: update.sourceProvenance
 		)
 	}
-}
-
-private struct KoraRightsReview: View {
-    let root: URL?
-    let signed: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var snapshot: KoraRightsSnapshot?
-    @State private var loaded = false
-    @State private var query = ""
-    var body: some View {
-        NavigationStack {
-            List {
-                if let report = snapshot {
-                    rightsSection(report)
-                } else if loaded { Text("Không đọc được quyền từ chữ ký ứng dụng.") }
-                else { ProgressView("Đang đọc…") }
-            }
-            .navigationTitle("Quyền ứng dụng").navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, prompt: "Tìm quyền")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { dismiss() } } }
-            .task {
-                defer { loaded = true }
-                guard let root else { return }
-                let flag = signed
-                snapshot = await Task.detached { KoraRightsSnapshot.load(root, signed: flag) }.value
-            }
-        }
-    }
-    private func rightsSection(_ report: KoraRightsSnapshot) -> some View {
-        var keys = Set<String>(report.after.keys)
-        if let before = report.before { keys.formUnion(before.keys) }
-        let visible: [String] = keys.filter { match($0) }.sorted()
-        let title: String = report.before == nil ? "Chỉ có dữ liệu hiện tại của ứng dụng chính." : "Ứng dụng chính · Bản gốc → Sau ký"
-        return Section {
-            Text(title).font(.footnote)
-            if keys.isEmpty { Text("Không có quyền nào được khai báo.") }
-            ForEach(visible, id: \.self) { key in
-                rightsRow(key, report: report)
-            }
-        }
-    }
-
-    private func rightsRow(_ key: String, report: KoraRightsSnapshot) -> some View {
-        let name: String? = KoraProfileRights.catalog[key]?.0
-        let color: Color = report.after[key] == nil ? Color.orange : Color.secondary
-        return VStack(alignment: .leading, spacing: 5) {
-            Text(name ?? key).font(.subheadline.weight(.medium))
-            if name != nil { Text(key).font(.caption).foregroundStyle(.secondary) }
-            if let before = report.before {
-                let old = before[key] ?? "Không có"
-                let newValue = report.after[key] ?? "Không có"
-                let suffix = report.changed.contains(key) ? " · Đã đổi" : ""
-                Text(verbatim: "\(old) → \(newValue)\(suffix)").font(.caption).foregroundColor(color)
-            } else {
-                Text(report.after[key] ?? "").font(.caption)
-            }
-        }
-    }
-
-    private func match(_ key: String) -> Bool {
-        query.isEmpty || key.localizedCaseInsensitiveContains(query) || (KoraProfileRights.catalog[key]?.0.localizedCaseInsensitiveContains(query) ?? false)
-    }
 }

@@ -24,7 +24,7 @@ jobs:
           source = json.loads(path.read_text())
           version = release["tag_name"].removeprefix("v")
           metadata = {"version":version,"date":release["published_at"],"size":asset["size"],"downloadURL":asset["browser_download_url"]}
-          app = {"name":"KORA","bundleIdentifier":"com.duyle.vietsign","developerName":"Duy Le Thanh / KORA contributors","iconURL":source["iconURL"],"localizedDescription":"Quan ly, ky va cai dat IPA.","subtitle":"iOS IPA manager","tintColor":"FFAE46","appPermissions":{},"versions":[metadata],"version":version,"versionDate":metadata["date"],"size":metadata["size"],"downloadURL":metadata["downloadURL"]}
+          app = {"name":"KORA","bundleIdentifier":"com.duyle.vietsign","developerName":"Duy Lê Thành","iconURL":source["iconURL"],"localizedDescription":"Quan ly, ky va cai dat IPA.","subtitle":"iOS IPA manager","tintColor":"FFAE46","appPermissions":{},"versions":[metadata],"version":version,"versionDate":metadata["date"],"size":metadata["size"],"downloadURL":metadata["downloadURL"]}
           source["apps"] = [app]
           path.write_text(json.dumps(source,ensure_ascii=False,indent=2)+"\n")
           PY

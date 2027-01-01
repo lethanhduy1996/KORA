@@ -31,6 +31,9 @@ struct FeatherApp: App {
             "kora.install.edgeBase": ServerInstaller.koraDefaultEdgeBase,
             "Feather.serverMethod": 1
         ])
+
+        KoraNotify.shared.install()
+        KoraLog.info("app", "khởi động KORA")
     }
 
 	@UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -184,6 +187,16 @@ struct FeatherApp: App {
 				guard let callbackTemplate = queryItems["callback_template"]?.removingPercentEncoding else { return }
 				
 				FR.exportCertificateAndOpenUrl(using: callbackTemplate)
+			}
+			/// feather://import-shared  (tệp Share Extension đưa vào App Group)
+			if url.host == "import-shared" {
+				let files = KoraWidgetBridge.drainSharedFiles()
+				guard !files.isEmpty else { return }
+				Task { @MainActor in
+					KoraImportQueue.shared.add(files)
+					KoraLog.info("share", "nhận \(files.count) tệp từ Share Extension")
+				}
+				return
 			}
 			/// feather://source/<url>
 			if let fullPath = url.validatedScheme(after: "/source/") {

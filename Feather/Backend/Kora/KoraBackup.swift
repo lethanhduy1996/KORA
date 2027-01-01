@@ -14,7 +14,7 @@ import NimbleExtensions
 enum KoraBackup {
     static let format = "kora-backup"
     static let fileExtension = "kora"
-    static let version = "1.1.0"
+    static let version = "1.2.0"
 
     /// Chỉ những khoá này thuộc về cấu hình KORA và được phép sao lưu.
     static let prefixes = ["Kora.", "kora.", "Feather.", "vietsign.", "signing_options"]
@@ -29,11 +29,13 @@ enum KoraBackup {
     enum Failure: LocalizedError {
         case unreadable
         case wrongFormat
+        case encrypted
 
         var errorDescription: String? {
             switch self {
             case .unreadable: return String.localized("Could not read the backup file.")
             case .wrongFormat: return String.localized("This file is not a KORA backup.")
+            case .encrypted: return "Tệp sao lưu có mật khẩu. Nhập mật khẩu để khôi phục." 
             }
         }
     }
@@ -45,7 +47,7 @@ enum KoraBackup {
     }
 
     @MainActor
-    static func export() throws -> URL {
+    static func export(password: String? = nil) throws -> URL {
         var settings: [String: Any] = [:]
         for (key, value) in UserDefaults.standard.dictionaryRepresentation() {
             guard prefixes.contains(where: { key.hasPrefix($0) }) else { continue }
@@ -69,18 +71,41 @@ enum KoraBackup {
             "queue": queue
         ]
 
-        let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+        var data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+
+        if let password, !password.isEmpty {
+            data = try KoraVault.encrypt(data, password: password)
+        }
+
         let url = URL.documentsDirectory.appendingPathComponent(suggestedName)
         try data.write(to: url, options: .atomic)
         return url
     }
 
+    /// Đọc trước để biết tệp sao lưu có đặt mật khẩu hay không.
+    static func isEncrypted(_ url: URL) -> Bool {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 16)) ?? Data()
+        return KoraVault.isEncrypted(head)
+    }
+
     @MainActor
-    static func restore(from url: URL) throws -> Summary {
+    static func restore(from url: URL, password: String? = nil) throws -> Summary {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-        guard let data = try? Data(contentsOf: url) else { throw Failure.unreadable }
+        guard let raw = try? Data(contentsOf: url) else { throw Failure.unreadable }
+
+        let data: Data
+        if KoraVault.isEncrypted(raw) {
+            guard let password, !password.isEmpty else { throw Failure.encrypted }
+            data = try KoraVault.decrypt(raw, password: password)
+        } else {
+            data = raw
+        }
         guard
             let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
             payload["format"] as? String == format,

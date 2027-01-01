@@ -15,7 +15,7 @@ import UniformTypeIdentifiers
 import UIKit
 
 private enum KoraDashboardRoute: String, Identifiable {
-    case pick, queue, tools, backup, language
+    case pick, queue, tools, backup, language, advanced
     var id: String { rawValue }
 }
 
@@ -93,6 +93,8 @@ struct KoraDashboardView: View {
                     KoraBackupView()
                 case .language:
                     KoraLanguageView()
+                case .advanced:
+                    KoraAdvancedView()
                 }
             }
         }
@@ -327,6 +329,9 @@ struct KoraDashboardView: View {
                 }
                 KoraQuickTile(title: .localized("Language"), symbol: "globe", tint: .pink) {
                     route = .language
+                }
+                KoraQuickTile(title: "Nâng cao", symbol: "wand.and.stars", tint: .gray) {
+                    route = .advanced
                 }
             }
         }

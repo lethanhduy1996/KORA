@@ -200,6 +200,8 @@
 			</dict>
 		</dict>
 	</array>
+<key>NSFaceIDUsageDescription</key>
+<string>Mở khoá KORA để xem chứng chỉ và ứng dụng đã ký.</string>
 <key>NSAppTransportSecurity</key>
 <dict>
     <key>NSExceptionDomains</key>

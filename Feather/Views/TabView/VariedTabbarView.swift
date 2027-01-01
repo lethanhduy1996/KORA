@@ -86,6 +86,8 @@ struct VariedTabbarView: View {
     @State private var pickingProject = false
     @State private var incoming: KoraFileSelection?
     @AppStorage("Feather.userTintColor") private var tintHex = "#E35C1A"
+    @ObservedObject private var lock = KoraAppLock.shared
+    @Environment(\.scenePhase) private var phase
     var body: some View {
         TabView(selection: $selection) {
             KoraDashboardView()
@@ -119,6 +121,28 @@ struct VariedTabbarView: View {
             }
         }
         .tint(season == .classic ? (tintHex.uppercased() == "#E35C1A" ? Color.blue : Color(hex: tintHex)) : season.accent(scheme == .dark))
+        .overlay {
+            if lock.locked {
+                KoraLockView()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: lock.locked)
+        .onChange(of: phase) { newPhase in
+            switch newPhase {
+            case .active:
+                lock.lockIfNeeded()
+                Task { await KoraResign.autoSweep() }
+            case .background, .inactive:
+                lock.lockIfNeeded()
+            @unknown default:
+                break
+            }
+        }
+        .task {
+            KoraNotify.shared.install()
+            await KoraResign.autoSweep()
+        }
     }
 }
 

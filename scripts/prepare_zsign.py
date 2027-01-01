@@ -1,9 +1,22 @@
-"""Make the pinned single-profile signer respect the removal setting throughout signing."""
+"""Apply the profile setting and sign each app extension with its checked grants."""
 from pathlib import Path
 import hashlib
 
 source = Path(__file__).resolve().parents[1] / "Zsign/src/bundle.cpp"
+sign = "macho.Sign(m_pSignAsset, bForceSign, strBundleId, strInfoSHA1, strInfoSHA256, strCodeResData)"
+extension_sign = """string koraSaved;
+    const bool koraExtension = ZFile::IsPathSuffix(strFolder, ".appex");
+    if (koraExtension) {
+        if (strBundleId.empty() || strBundleId.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-") != string::npos) return false;
+        const string plan = m_strAppFolder + ".kora-plans/" + strBundleId + ".plist";
+        if (!ZFile::ReadFile(plan.c_str(), koraSaved) || koraSaved.empty()) return false;
+        koraSaved.swap(m_pSignAsset->m_strEntitleData);
+    }
+    const bool koraSigned = """ + sign + """;
+    if (koraExtension) koraSaved.swap(m_pSignAsset->m_strEntitleData);
+    if (!koraSigned) {"""
 replacements = [
+    ("if (!" + sign + ") {", extension_sign),
     ("if (bRemoveProvision) {", "if (!bRemoveProvision) {"),
     ("GetNodeChangedFiles(jvRoot, bRemoveProvision);", "GetNodeChangedFiles(jvRoot, !bRemoveProvision);"),
     ('bRemoveProvision ? "NO" : "YES"', 'bRemoveProvision ? "YES" : "NO"')

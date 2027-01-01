@@ -131,6 +131,8 @@ struct SigningView: View {
     @State private var _isImagePickerPresenting = false
     @State private var _isSigning = false
     @State private var signingStarted = Date()
+    @State private var profileChoices: KoraProfileChoices?
+    @State private var pendingChoice: KoraProfileChoice?
     @State private var signingResult: KoraSignResult?
     @State private var errorTitle = ""
     @State private var errorMessage: String?
@@ -220,6 +222,12 @@ struct SigningView: View {
                     }
                 )
                 .ignoresSafeArea()
+            }
+            .sheet(item: $profileChoices, onDismiss: _finishChoice) { review in
+                KoraProfilePicker(review: review) { selected in
+                    pendingChoice = selected
+                    profileChoices = nil
+                }
             }
             .sheet(item: $signingResult) { result in
                 KoraSignResultSheet(
@@ -640,6 +648,44 @@ extension SigningView {
             return
         }
 
+        let cert = _selectedCert()
+        if _temporaryOptions.signingOption == .default, let cert {
+            do {
+                guard let folder = Storage.shared.getAppDirectory(for: app) else {
+                    throw SigningFileHandlerError.appNotFound
+                }
+                if let choices = try KoraProfileChoices.review(app: folder, options: _temporaryOptions,
+                                                               active: cert, all: Array(certificates)) {
+                    profileChoices = choices
+                    return
+                }
+            } catch {
+                errorTitle = .localized("Signing failed")
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+        _commit(_temporaryOptions, cert: cert)
+    }
+
+    private func _finishChoice() {
+        guard let choice = pendingChoice else { return }
+        pendingChoice = nil
+        guard let cert = certificates.first(where: { $0.uuid == choice.certificateID }) else {
+            errorTitle = .localized("Signing failed")
+            errorMessage = "Chứng chỉ đã thay đổi. Vui lòng chọn lại."
+            return
+        }
+        // Choices only belong to the working copy for this run.
+        var run = _temporaryOptions
+        run.appIdentifier = choice.bundle
+        run.removeFiles.append(contentsOf: choice.omit)
+        run.post_deleteAppAfterSigned = false
+        _commit(run, cert: cert)
+    }
+
+    private func _commit(_ run: Options, cert: CertificatePair?) {
+        guard !_isSigning, signingResult == nil else { return }
         let generator = UIImpactFeedbackGenerator(style: .light)
         generator.impactOccurred()
         signingStarted = Date()
@@ -647,9 +693,9 @@ extension SigningView {
 
         FR.signPackageFile(
             app,
-            using: _temporaryOptions,
+            using: run,
             icon: appIcon,
-            certificate: _selectedCert()
+            certificate: cert
         ) { signedID, error in
             if let error {
                 DispatchQueue.main.async {
@@ -659,7 +705,7 @@ extension SigningView {
                 }
             } else {
                 if
-                    _temporaryOptions.post_deleteAppAfterSigned,
+                    run.post_deleteAppAfterSigned,
                     !app.isSigned
                 {
                     Storage.shared.deleteApp(for: app)
@@ -667,7 +713,7 @@ extension SigningView {
 
                 DispatchQueue.main.async {
                     let elapsed = max(0, Date().timeIntervalSince(signingStarted))
-                    let certName = _selectedCert()?.nickname
+                    let certName = cert?.nickname
                     _isSigning = false
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     signingResult = KoraSignResult(

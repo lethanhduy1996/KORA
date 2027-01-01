@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == '0d1c843f24b19998a45eed7617130ecda028aab2f96947a56f5dfc27301f2193', 'Unexpected changes in project files'
+          assert actual == 'd5fabc94372fda441bcdb5e0cc956ed03511bcd90bc963f9b4e6413b3dbf5ae2', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |
@@ -110,7 +110,7 @@ jobs:
               info = plistlib.loads(z.read(infos[0]))
               assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
               assert info["CFBundleDisplayName"] == "KORA", info
-              assert info["CFBundleShortVersionString"] == "1.6.0", info
+              assert info["CFBundleShortVersionString"] == "1.6.1", info
               assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
               assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)

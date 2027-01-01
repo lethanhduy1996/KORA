@@ -19,14 +19,10 @@ struct KoraGrantPlan {
 
     static func resolve(permitted: [String: Any], prefixes: [String], teams: [String],
                         bundle: String, requested: [String: Any], custom: [String: Any]) throws -> Self {
-        let raw = (permitted[appKey] ?? permitted["com.apple.application-identifier"]) as? String
-        guard let rule = KoraBundleRule(raw, prefixes: prefixes, teams: teams),
-              rule.accepts(bundle), let prefix = raw?.split(separator: ".").first,
-              let team = teams.first, !team.isEmpty,
-              (permitted[teamKey] as? String ?? team) == team else {
-            throw KoraToolError("Bundle ID hoặc Team ID không khớp với mobileprovision.")
-        }
-        let appID = String(prefix) + "." + bundle
+        let scope = try KoraProfileScope(permitted: permitted, prefixes: prefixes, teams: teams)
+        try scope.require(bundle)
+        let team = scope.team
+        let appID = scope.prefix + "." + bundle
         var output: [String: Any] = [appKey: appID, teamKey: team]
         var dropped = Set<String>()
         var input = requested
@@ -59,5 +55,49 @@ struct KoraGrantPlan {
             } else { dropped.insert(key) }
         }
         return Self(values: output, skipped: dropped.sorted())
+    }
+}
+
+// App ID prefixes can differ from Team IDs, especially for older accounts.
+struct KoraProfileScope {
+    let rule: KoraBundleRule
+    let prefix: String
+    let team: String
+
+    init(permitted: [String: Any], prefixes: [String], teams: [String]) throws {
+        let claimed = permitted[KoraGrantPlan.teamKey]
+        guard let team = (claimed == nil ? teams.first : claimed as? String), !team.isEmpty, teams.contains(team) else {
+            throw KoraToolError("Team ID trong quyền ký không khớp với TeamIdentifier của hồ sơ. Hãy nhập lại đúng mobileprovision.")
+        }
+        guard let value = (permitted[KoraGrantPlan.appKey] ?? permitted["com.apple.application-identifier"]) as? String else {
+            throw KoraToolError("Hồ sơ thiếu application-identifier. Hãy chọn hồ sơ khác.")
+        }
+        let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let rule = KoraBundleRule(raw, prefixes: prefixes, teams: teams),
+              let dot = raw.firstIndex(of: ".") else {
+            throw KoraToolError("Tiền tố App ID hoặc định dạng application-identifier trong hồ sơ không hợp lệ.")
+        }
+        self.rule = rule
+        self.prefix = String(raw[..<dot])
+        self.team = team
+    }
+
+    func require(_ id: String) throws {
+        guard KoraBundleRule.valid(id) else {
+            throw KoraToolError("Bundle ID “\(id)” không hợp lệ. Kiểm tra lại mục Định danh.")
+        }
+        guard rule.accepts(id) else {
+            throw KoraToolError("Hồ sơ cho phép “\(rule.pattern)”. Ứng dụng đang dùng “\(id)”.")
+        }
+    }
+
+    func copyID(for id: String, excluding host: String?) -> String? {
+        guard !rule.wildcard, !rule.accepts(id), rule.pattern.lowercased() != host?.lowercased() else { return nil }
+        return rule.pattern
+    }
+
+    static func remap(_ id: String, from original: String, to target: String) -> String {
+        guard !original.isEmpty, id.hasPrefix(original + ".") else { return id }
+        return target + String(id.dropFirst(original.count))
     }
 }

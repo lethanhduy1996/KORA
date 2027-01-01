@@ -125,15 +125,12 @@ enum KoraPreflight {
         }
 
         let entitlements = profile.Entitlements
-        let rawAppID = (entitlements?["application-identifier"]?.value as? String)
-            ?? (entitlements?["com.apple.application-identifier"]?.value as? String)
-
-        if let rawAppID {
-            if !appID(rawAppID, allows: bundleID, profile: profile) {
-                issues.append(.init(level: .blocking, title: "Bundle ID không khớp hồ sơ cấp phép", detail: "Hồ sơ cho phép \(rawAppID), app đang là \(bundleID). Đổi Bundle ID trong phần Tuỳ chỉnh cho khớp, hoặc dùng chứng chỉ khác."))
-            }
-        } else {
-            issues.append(.init(level: .blocking, title: "Hồ sơ không có application-identifier", detail: "Chứng chỉ doanh nghiệp / đặc biệt: kiểm tra lại với người cấp nếu cài bị lỗi."))
+        do {
+            let scope = try KoraProfileScope(permitted: (entitlements ?? [:]).mapValues { $0.value },
+                                             prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier)
+            try scope.require(bundleID)
+        } catch {
+            issues.append(.init(level: .blocking, title: "Kiểm tra hồ sơ ký", detail: error.localizedDescription))
         }
 
         let restricted = (entitlements?["get-task-allow"]?.value as? Bool) == true
@@ -150,11 +147,6 @@ enum KoraPreflight {
         }
 
         return issues
-    }
-
-    /// Apple cấp `TEAMID.bundle.id` hoặc dạng `TEAMID.*`.
-    private static func appID(_ raw: String, allows bundleID: String, profile: Certificate) -> Bool {
-        KoraBundleRule(raw, prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier)?.accepts(bundleID) == true
     }
 
     // MARK: - Trùng ID

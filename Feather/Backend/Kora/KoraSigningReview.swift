@@ -28,7 +28,8 @@ enum KoraSigningReview {
         }
     }
 
-    static func checkPair(_ cert: CertificatePair, _ profile: Certificate) throws {
+    @discardableResult
+    static func checkPair(_ cert: CertificatePair, _ profile: Certificate) throws -> Data? {
         guard let keys = profile.DeveloperCertificates, !keys.isEmpty,
               let path = Storage.shared.getFile(.certificate, from: cert),
               let data = try? Data(contentsOf: path) else { throw KoraToolError("Thiếu P12 hoặc danh sách chứng chỉ trong hồ sơ.") }
@@ -39,15 +40,17 @@ enum KoraSigningReview {
         guard SecPKCS12Import(data as CFData, options as CFDictionary, &imported) == errSecSuccess,
               let entries = imported as? [[String:Any]], let first = entries.first,
               let value = first[kSecImportItemIdentity as String],
-              CFGetTypeID(value as CFTypeRef) == SecIdentityGetTypeID() else { return }
+              CFGetTypeID(value as CFTypeRef) == SecIdentityGetTypeID() else { return nil }
         let identity = value as! SecIdentity
         var certificate: SecCertificate?
         guard SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess, let leaf = certificate else {
             throw KoraToolError("Không đọc được danh tính ký trong P12.")
         }
-        guard keys.contains(SecCertificateCopyData(leaf) as Data) else {
+        let bytes = SecCertificateCopyData(leaf) as Data
+        guard keys.contains(bytes) else {
             throw KoraToolError("P12 không có trong danh sách chứng chỉ của mobileprovision. Hãy chọn hai tệp thuộc cùng bộ.")
         }
+        return bytes
     }
 
     static func plan(_ app: URL, bundle: String, cert: CertificatePair, custom: URL?) throws -> KoraGrantPlan {

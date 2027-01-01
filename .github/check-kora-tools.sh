@@ -9,6 +9,8 @@ trap 'rm -rf "$tmp"' EXIT
   cat Feather/Utilities/AnyCodable.swift
   cat Feather/Utilities/CertificateReader/Models/CertificateModel.swift
   cat Feather/Backend/Kora/KoraFileRules.swift Feather/Backend/Kora/KoraGrantPlan.swift
+  sed -n '/^struct KoraInstallMetadata {/,/^}$/p' Feather/Backend/Kora/KoraIPAWriter.swift
+  cat Feather/Backend/Kora/KoraTarget.swift
   cat <<'SWIFT'
 func requireFailure(_ test: () throws -> Void) {
     do { try test(); fatalError("Unexpected acceptance") } catch {}
@@ -79,6 +81,50 @@ func run() throws {
     requireFailure { _ = try resolve("com.demo.*", allowed) }
     let minimal = try resolve("com.demo.a", ["application-identifier":"OLD1234567.com.demo.a"])
     precondition(minimal.values["get-task-allow"] == nil && minimal.values["keychain-access-groups"] == nil)
+    let key = Data([11,22,33])
+    func target(_ pattern: String, team: String = "NEW1234567", signer: Data = Data([11,22,33])) throws -> KoraTargetProfile {
+        var body = sample
+        body["ExpirationDate"] = now.addingTimeInterval(86400)
+        body["TeamIdentifier"] = [team]
+        body["DeveloperCertificates"] = [signer]
+        body["Entitlements"] = ["application-identifier":"OLD1234567." + pattern, "com.apple.developer.team-identifier":team]
+        return try KoraTargetProfile(PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0))
+    }
+    let parent = try target("com.demo.calendar")
+    let widget = try target("com.demo.calendar.widget")
+    let foreign = try target("com.demo.calendar.widget",team:"OTH1234567")
+    let otherKey = try target("com.demo.calendar.widget",signer:Data([0]))
+    let wildcard = try target("com.demo.*")
+    let broad = try target("*")
+    let host = "com.demo.calendar", child = host + ".widget"
+    precondition(parent.scope.copyID(for:"com.old.cal",excluding:"com.test.host") == host)
+    precondition(parent.scope.copyID(for:"com.old.cal",excluding:host) == nil)
+    precondition(wildcard.scope.copyID(for:"org.demo.other",excluding:nil) == nil)
+    precondition(KoraProfileScope.remap("com.old.cal.widget", from:"com.old.cal", to:host) == child)
+    precondition(KoraProfileScope.remap("com.old.calx.widget", from:"com.old.cal", to:host) == "com.old.calx.widget")
+    precondition(parent.child(child,parentID:host,leaf:key,available:[foreign,otherKey]) == nil)
+    precondition(parent.child(child,parentID:host,leaf:nil,available:[widget]) == nil)
+    precondition(parent.child(child,parentID:host,leaf:key,available:[foreign,widget])?.raw == widget.raw)
+    precondition(wildcard.child(child,parentID:host,leaf:nil,available:[])?.raw == wildcard.raw)
+    precondition(broad.child(child,parentID:host,leaf:nil,available:[])?.raw == broad.raw)
+    precondition(broad.child("com.other.widget",parentID:host,leaf:key,available:[]) == nil)
+    let childGrants = try widget.grants(child, requested: ["application-identifier":"OLD1234567." + host])
+    precondition(childGrants.values["application-identifier"] as? String == "OLD1234567." + child)
+    requireFailure { try parent.scope.require(child) }
+    requireFailure { _ = try resolve(host, ["application-identifier":"OLD1234567.*","com.apple.developer.team-identifier":"OTH1234567"]) }
+    requireFailure { _ = try resolve(host, ["application-identifier":"BAD1234567.*"]) }
+    requireFailure { _ = try resolve(host, ["application-identifier":"OLD1234567.*","com.apple.developer.team-identifier":123]) }
+    let folder = root.appendingPathComponent("PlugIns/Calendar.appex")
+    try fm.createDirectory(at: folder, withIntermediateDirectories:true)
+    let metadata: [String:Any] = ["CFBundleIdentifier":child,"CFBundleExecutable":"Widget","CFBundleVersion":"1",
+                                  "NSExtension":["NSExtensionPointIdentifier":"com.apple.widgetkit-extension"]]
+    try PropertyListSerialization.data(fromPropertyList:metadata,format:.binary,options:0).write(to:folder.appendingPathComponent("Info.plist"))
+    try data.write(to:folder.appendingPathComponent("Widget"))
+    let targets = try KoraChildTarget.read(root)
+    precondition(targets.count == 1 && targets[0].identifier == child && targets[0].widget)
+    let omitted = try KoraChildTarget.read(root, excluding: [targets[0].relative])
+    precondition(omitted.isEmpty && fm.fileExists(atPath: folder.path))
+    print("KORA exact, wildcard, Team ID, widget and per-bundle profile checks passed")
     print("KORA profile decode, identity, allowlist and entitlement checks passed")
 }
 try run()

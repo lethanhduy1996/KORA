@@ -109,8 +109,10 @@ final class SigningHandler: NSObject {
 		// iOS "26" (19) needs special treatment
 		try await _locateMachosAndFixupArm64eSlice(for: movedAppPath)
 		
-		if _options.signingOption == .default && appCertificate != nil {
+		var childPlans = [KoraChildSigning]()
+		if _options.signingOption == .default, let cert = appCertificate {
 			try await _mergeEntitlements(for: movedAppPath, with: _options)
+			childPlans = try await KoraChildSigning.prepare(movedAppPath, certificate: cert)
 		}
 		
 		let handler = ZsignHandler(appUrl: movedAppPath, options: _options, cert: appCertificate)
@@ -134,6 +136,7 @@ final class SigningHandler: NSObject {
 		// Kiểm hậu ký: quyền thực tế trong binary phải khớp bộ quyền theo chứng chỉ
 		if _options.signingOption == .default, appCertificate != nil {
 			try _verifySignedEntitlements(for: movedAppPath)
+			for plan in childPlans { try plan.verify() }
 		}
 		
 		// Trả lại lựa chọn ban đầu của người dùng (file quyền tạm chỉ dùng cho lượt ký này)
@@ -321,7 +324,7 @@ extension SigningHandler {
 			
 			// CFBundleIdentifier
 			if let oldValue = infoDict["CFBundleIdentifier"] as? String {
-				let newValue = oldValue.replacingOccurrences(of: oldIdentifier, with: newIdentifier)
+				let newValue = KoraProfileScope.remap(oldValue, from: oldIdentifier, to: newIdentifier)
 				if oldValue != newValue {
 					infoDict["CFBundleIdentifier"] = newValue
 					didChange = true

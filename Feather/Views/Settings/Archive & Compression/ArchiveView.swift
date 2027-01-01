@@ -17,6 +17,7 @@ struct ArchiveView: View {
 	// MARK: Body
 	var body: some View {
 		NBList(.localized("Archive & Compression")) {
+            KoraExportNaming()
 			Section {
 				Picker(.localized("Compression Level"), systemImage: "archivebox", selection: $_compressionLevel) {
 					ForEach(ZipCompression.allCases, id: \.rawValue) { level in

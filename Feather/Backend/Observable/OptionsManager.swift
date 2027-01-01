@@ -35,7 +35,17 @@ class OptionsManager: ObservableObject {
 				}
 				
 				let mergedData = try JSONSerialization.data(withJSONObject: mergedDict)
-				self.options = try JSONDecoder().decode(Options.self, from: mergedData)
+				var restored = try JSONDecoder().decode(Options.self, from: mergedData)
+                if restored.signingOption == .default { restored.removeProvisioning = false }
+                if let old = restored.appEntitlementsFile, !FileManager.default.fileExists(atPath: old.path) {
+                    let folder = old.deletingLastPathComponent().lastPathComponent
+                    if folder.hasPrefix("FeatherEntitlement_"),
+                       let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+                        let local = home.appendingPathComponent(folder).appendingPathComponent(old.lastPathComponent)
+                        restored.appEntitlementsFile = FileManager.default.fileExists(atPath: local.path) ? local : nil
+                    }
+                }
+                self.options = restored
 				return
 			} catch {
 				print("Failed to decode or merge options, falling back to defaults :/ \(error)")

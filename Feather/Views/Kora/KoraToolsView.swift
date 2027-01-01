@@ -108,6 +108,7 @@ struct KoraToolsView: View {
     @State private var link = ""
     @State private var note: String?
     @State private var sharing = false
+    @State private var advancedDownload = false
 
     var body: some View {
         NavigationStack {
@@ -124,6 +125,11 @@ struct KoraToolsView: View {
                 }
             }
             .task { storage.refresh() }
+            .sheet(isPresented: $advancedDownload) {
+                KoraLinkSheet(folder: URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true), autoImport: true) { file, auto in
+                    if auto { downloads.enqueueLocalImports([file]) }
+                }
+            }
             .sheet(isPresented: $sharing) {
                 KoraShareSheet(items: [URL.documentsDirectory])
             }
@@ -158,6 +164,9 @@ struct KoraToolsView: View {
             }
             .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
+            Button { advancedDownload = true } label: {
+                Label("Tải bằng QR và dấu trang", systemImage: "qrcode.viewfinder")
+            }
             ForEach(downloads.downloads) { item in
                 KoraDownloadRow(item: item)
             }

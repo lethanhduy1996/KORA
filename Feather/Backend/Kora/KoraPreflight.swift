@@ -42,14 +42,14 @@ enum KoraPreflight {
 
         var canSign: Bool { !issues.contains { $0.level == .blocking } }
         var summary: String {
-            if issues.isEmpty { return "Không thấy vấn đề gì. Ký được." }
+            if issues.isEmpty { return "Chưa thấy lỗi trong các mục đã kiểm tra." }
             let blocking = issues.filter { $0.level == .blocking }.count
             let warning = issues.filter { $0.level == .warning }.count
             return "\(blocking) lỗi chặn · \(warning) cảnh báo"
         }
     }
 
-    static func check(app: AppInfoPresentable, certificate: CertificatePair?) -> Report {
+    static func check(app: AppInfoPresentable, certificate: CertificatePair?, identifier: String? = nil) -> Report {
         var issues: [KoraPreflightIssue] = []
 
         guard let directory = Storage.shared.getAppDirectory(for: app) else {
@@ -67,7 +67,7 @@ enum KoraPreflight {
         }
 
         let plist = (NSDictionary(contentsOf: directory.appendingPathComponent("Info.plist")) as? [String: Any]) ?? [:]
-        let bundleID = plist["CFBundleIdentifier"] as? String ?? app.identifier ?? "-"
+        let bundleID = identifier ?? (plist["CFBundleIdentifier"] as? String) ?? app.identifier ?? "-"
         let version = plist["CFBundleShortVersionString"] as? String ?? app.version ?? "-"
 
         // 1. Chứng chỉ
@@ -85,7 +85,7 @@ enum KoraPreflight {
             if let profile = Storage.shared.getProvisionFileDecoded(for: cert) {
                 issues.append(contentsOf: profileIssues(profile: profile, bundleID: bundleID, certificate: cert))
             } else {
-                issues.append(.init(level: .warning, title: "Không đọc được hồ sơ cấp phép", detail: "mobileprovision bị hỏng hoặc thiếu. Ký có thể lỗi."))
+                issues.append(.init(level: .blocking, title: "Không đọc được hồ sơ cấp phép", detail: "mobileprovision bị hỏng hoặc thiếu. Ký có thể lỗi."))
             }
         } else {
             issues.append(.init(level: .blocking, title: "Chưa chọn chứng chỉ", detail: "Cần chứng chỉ .p12 + mobileprovision để ký."))
@@ -133,12 +133,12 @@ enum KoraPreflight {
                 issues.append(.init(level: .blocking, title: "Bundle ID không khớp hồ sơ cấp phép", detail: "Hồ sơ cho phép \(rawAppID), app đang là \(bundleID). Đổi Bundle ID trong phần Tuỳ chỉnh cho khớp, hoặc dùng chứng chỉ khác."))
             }
         } else {
-            issues.append(.init(level: .warning, title: "Hồ sơ không có application-identifier", detail: "Chứng chỉ doanh nghiệp / đặc biệt: kiểm tra lại với người cấp nếu cài bị lỗi."))
+            issues.append(.init(level: .blocking, title: "Hồ sơ không có application-identifier", detail: "Chứng chỉ doanh nghiệp / đặc biệt: kiểm tra lại với người cấp nếu cài bị lỗi."))
         }
 
         let restricted = (entitlements?["get-task-allow"]?.value as? Bool) == true
         if restricted == false {
-            issues.append(.init(level: .info, title: "Hồ sơ phát hành (distribution)", detail: "Không có get-task-allow: app không chạy được ở chế độ gỡ lỗi, nhưng cài bình thường."))
+            issues.append(.init(level: .info, title: "Hồ sơ phát hành (distribution)", detail: "Hồ sơ không cấp quyền gỡ lỗi."))
         }
 
         if (profile.ProvisionsAllDevices ?? false) == false, (profile.ProvisionedDevices ?? []).isEmpty {
@@ -154,22 +154,7 @@ enum KoraPreflight {
 
     /// Apple cấp `TEAMID.bundle.id` hoặc dạng `TEAMID.*`.
     private static func appID(_ raw: String, allows bundleID: String, profile: Certificate) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        var pattern = trimmed
-
-        let known = (profile.ApplicationIdentifierPrefix ?? []) + profile.TeamIdentifier
-        if let dot = trimmed.firstIndex(of: ".") {
-            let prefix = String(trimmed[..<dot])
-            if known.contains(prefix) || prefix.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil {
-                pattern = String(trimmed[trimmed.index(after: dot)...])
-            }
-        }
-
-        if pattern == "*" { return true }
-        if pattern.hasSuffix("*") {
-            return bundleID.hasPrefix(String(pattern.dropLast()))
-        }
-        return pattern == bundleID
+        KoraBundleRule(raw, prefixes: profile.ApplicationIdentifierPrefix ?? [], teams: profile.TeamIdentifier)?.accepts(bundleID) == true
     }
 
     // MARK: - Trùng ID
@@ -186,7 +171,7 @@ enum KoraPreflight {
         let importedRequest: NSFetchRequest<Imported> = Imported.fetchRequest()
         importedRequest.predicate = NSPredicate(format: "identifier == %@", bundleID)
         if let rows = try? Storage.shared.context.fetch(importedRequest) {
-            names.append(contentsOf: rows.compactMap { $0.name })
+            names.append(contentsOf: rows.filter { $0.uuid != uuid }.compactMap { $0.name })
         }
 
         return names

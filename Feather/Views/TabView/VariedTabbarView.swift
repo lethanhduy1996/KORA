@@ -171,7 +171,10 @@ private struct KoraHomeView: View {
     @State private var removing: URL?
     @State private var inspection: KoraInspection?
     @State private var preview: URL?
-    @State private var moving: URL?
+    @State private var moving: [URL] = []
+    @State private var action: KoraFileAction?
+    @State private var largeFirst = false
+    @State private var fileFilter = 0
     @State private var copying = false
     @State private var busy = false
     @State private var errorText = ""
@@ -200,6 +203,15 @@ private struct KoraHomeView: View {
     private var visible: [URL] {
         files.filter { item in
             if path.isEmpty && pickingProject && ["signed","unsigned"].contains(item.lastPathComponent.lowercased()) { return false }
+            if !item.hasDirectoryPath {
+                switch fileFilter {
+                case 1: if !package(item) { return false }
+                case 2: if !KoraInspection.archive(item) { return false }
+                case 3: if !KoraFileAction.text(item) { return false }
+                case 4: if !KoraFileAction.media(item) { return false }
+                default: break
+                }
+            }
             return search.isEmpty || titleForFile(item).localizedCaseInsensitiveContains(search)
         }
     }
@@ -218,32 +230,33 @@ private struct KoraHomeView: View {
                 .padding(.horizontal, 9).padding(.vertical, 7).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 9))
                 .padding(.horizontal)
                 if busy { ProgressView("Đang xử lý tệp…").font(.footnote) }
-                if let source = moving, !readOnly {
+                if !moving.isEmpty && !readOnly {
                     HStack {
-                        Button("Hủy") { moving = nil }
+                        Button("Hủy") { moving = [] }
                         Spacer()
-                        Text(source.lastPathComponent).lineLimit(1).font(.caption)
+                        Text(moving.count == 1 ? (moving.first?.lastPathComponent ?? "") : "\(moving.count) mục").lineLimit(1).font(.caption)
                         Spacer()
-                        Button(copying ? "Dán" : "Chuyển đến đây") { paste(source) }
+                        Button(copying ? "Dán" : "Chuyển đến đây") { paste(moving) }
                     }.padding(.horizontal)
                 }
                 fileList
             }
             .navigationTitle(path.isEmpty ? (pickingProject ? "Chọn tệp" : "Tệp") : current.lastPathComponent)
-            .onChange(of: pickingProject) { _ in path = []; moving = nil; reset() }
+            .onChange(of: pickingProject) { _ in fileFilter = 0; path = []; moving = []; reset() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { controls }
-            .onAppear { if pickingProject { path = []; moving = nil; reset() } else { reload() } }
+            .onAppear { if pickingProject { fileFilter = 0; path = []; moving = []; reset() } else { reload() } }
             .onChange(of: phase) { value in if value == .active { reload() } }
             .task(id: incoming?.id) {
                 guard let batch = incoming else { return }
                 incoming = nil
                 path = []
-                moving = nil
+                moving = []
                 reset()
                 receive(batch.urls, selectionBatch: batch)
             }
             .quickLookPreview($preview)
+            .sheet(item: $action, onDismiss: { reset() }) { item in KoraFileActionView(action: item) }
             .sheet(item: $inspection) { item in
                 KoraInspectionView(url: item.url) { folder in
                     path.append(folder)
@@ -308,17 +321,26 @@ private struct KoraHomeView: View {
             if readOnly || pickingProject {
                 EmptyView()
             } else if choosing {
-                Button { shareItems = Array(chosen); sharing = true } label: { Label("Chia sẻ", systemImage: "square.and.arrow.up") }.disabled(chosen.isEmpty)
+                selectionMenu
             } else {
                 if !path.isEmpty { Button("Chọn") { choosing = true } }
                 Menu {
-                    Button("Theo tên") { newest = false; reload() }
-                    Button("Mới nhất") { newest = true; reload() }
+                    Button("Theo tên") { largeFirst = false; newest = false; reload() }
+                    Button("Mới nhất") { largeFirst = false; newest = true; reload() }
+                    Button("Dung lượng lớn nhất") { largeFirst = true; newest = false; reload() }
+                    Picker("Lọc tệp", selection: $fileFilter) {
+                        Text("Tất cả").tag(0)
+                        Text("IPA").tag(1)
+                        Text("Gói nén").tag(2)
+                        Text("Văn bản và plist").tag(3)
+                        Text("Âm thanh và video").tag(4)
+                    }
                 } label: { Image(systemName: "line.3.horizontal.decrease") }
                 Menu {
                     Button("Nhập tệp", systemImage: "folder") { intake = .local }.disabled(busy)
                     Button("Tải từ link", systemImage: "arrow.down.to.line") { intake = .remote }.disabled(busy)
                     Divider()
+                    Button("Tệp mới", systemImage: "doc.badge.plus") { action = KoraFileAction(.new, current) }
                     Button("Thư mục mới", systemImage: "folder.badge.plus") { rename = nil; name = ""; editPrompt = true }
                     Button("Nguồn", systemImage: "globe") { sources = true }
                     Button("Mở trong Tệp", systemImage: "folder") { external(current) }
@@ -326,6 +348,22 @@ private struct KoraHomeView: View {
                 } label: { Image(systemName: "plus.circle") }
             }
         }
+    }
+
+    private var selected: [URL] { files.filter { chosen.contains($0) } }
+    private var selectionMenu: some View {
+        Menu {
+            Button("Chọn tất cả đang hiện") { chosen = Set(visible.filter { !(path.isEmpty && managed($0)) }) }
+            Button("Bỏ chọn tất cả") { chosen.removeAll() }
+            Divider()
+            Group {
+                Button("Tạo ZIP", systemImage: "archivebox") { action = KoraFileAction(.pack, current, selected) }
+                Button("Đổi tên hàng loạt", systemImage: "pencil") { action = KoraFileAction(.rename, current, selected) }
+                Button("Sao chép", systemImage: "doc.on.doc") { moving = selected; copying = true; reset() }
+                Button("Di chuyển", systemImage: "folder") { moving = selected; copying = false; reset() }
+                Button("Chia sẻ", systemImage: "square.and.arrow.up") { shareItems = selected; sharing = true }
+            }.disabled(chosen.isEmpty || busy)
+        } label: { Text("Thao tác (\(chosen.count))") }
     }
 
     private var fileList: some View {
@@ -393,9 +431,20 @@ private struct KoraHomeView: View {
         if package(url) && !url.hasDirectoryPath {
             Button("Nhập để ký", systemImage: "signature") { prepare(url) }.disabled(busy)
         }
+        if !url.hasDirectoryPath {
+            if KoraFileAction.text(url) {
+                Button("Soạn thảo", systemImage: "square.and.pencil") { action = KoraFileAction(.edit, current, [url]) }
+                Button("Đọc và đánh dấu", systemImage: "book") { action = KoraFileAction(.read, current, [url]) }
+            }
+            if KoraFileAction.media(url) {
+                Button("Phát và chỉnh tốc độ", systemImage: "play.circle") { action = KoraFileAction(.media, current, [url]) }
+            }
+            Button("Xem HEX và SHA-256", systemImage: "number") { action = KoraFileAction(.inspect, current, [url]) }
+        }
+        Button("Tạo ZIP", systemImage: "archivebox") { action = KoraFileAction(.pack, current, [url]) }
         Button("Đổi tên", systemImage: "pencil") { rename = url; name = url.lastPathComponent; editPrompt = true }
-        Button("Di chuyển", systemImage: "folder") { copying = false; moving = url }
-        Button("Sao chép", systemImage: "doc.on.doc") { copying = true; moving = url }
+        Button("Di chuyển", systemImage: "folder") { copying = false; moving = [url] }
+        Button("Sao chép", systemImage: "doc.on.doc") { copying = true; moving = [url] }
         ShareLink(item: url) { Label("Chia sẻ", systemImage: "square.and.arrow.up") }
         Button("Xóa", systemImage: "trash", role: .destructive) { removing = url }
     }
@@ -416,6 +465,11 @@ private struct KoraHomeView: View {
                 return (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false
             }.sorted { lhs, rhs in
                 if lhs.hasDirectoryPath != rhs.hasDirectoryPath { return lhs.hasDirectoryPath }
+                if largeFirst && !lhs.hasDirectoryPath {
+                    let left = (try? lhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    let right = (try? rhs.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    if left != right { return left > right }
+                }
                 if newest {
                     let l = try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
                     let r = try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
@@ -436,14 +490,19 @@ private struct KoraHomeView: View {
             reload()
         } catch { errorText = error.localizedDescription }
     }
-    private func paste(_ source: URL) {
-        guard !current.standardizedFileURL.pathComponents.starts(with: source.standardizedFileURL.pathComponents) else { errorText = "Hãy chọn thư mục khác."; return }
-        let dest = current.appendingPathComponent(source.lastPathComponent)
-        do {
-            if copying { try FileManager.default.copyItem(at: source, to: dest) }
-            else { try FileManager.default.moveItem(at: source, to: dest) }
-            moving = nil; reload()
-        } catch { errorText = error.localizedDescription }
+    private func paste(_ items: [URL]) {
+        guard !busy else { return }
+        let folder = current, copy = copying, base = root
+        busy = true
+        Task { @MainActor in
+            defer { busy = false; reload() }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try KoraFileRules.apply(items.map { ($0, $0.lastPathComponent) }, to: folder, root: base, copy: copy)
+                }.value
+                moving = []
+            } catch { errorText = error.localizedDescription }
+        }
     }
 
     private func receive(_ urls: [URL], selectionBatch: KoraFileSelection? = nil) {
@@ -816,6 +875,25 @@ private final class KoraStreamDownload: NSObject, URLSessionDataDelegate, @unche
     private var lastUpdate: TimeInterval = 0
     private var continuation: CheckedContinuation<(URL, HTTPURLResponse), Error>?
 
+    private let stateLock = NSLock()
+    private weak var network: URLSessionDataTask?
+    private var isPaused = false
+
+    func setPaused(_ value: Bool) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard isPaused != value else { return }
+        isPaused = value
+        if value { network?.suspend() } else { network?.resume() }
+    }
+
+    private func begin(_ task: URLSessionDataTask) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        network = task
+        if !isPaused { task.resume() }
+    }
+
     init(report: @escaping @Sendable (Int64, Int64) -> Void) { self.report = report }
 
     // Each request has its own serial delegate queue. Stream to disk even without Content-Length.
@@ -841,7 +919,7 @@ private final class KoraStreamDownload: NSObject, URLSessionDataDelegate, @unche
                     self.continuation = nil
                     pending.resume(throwing: CancellationError())
                 } else {
-                    task.resume()
+                    self.begin(task)
                 }
             }
         }, onCancel: { task.cancel() })
@@ -918,7 +996,7 @@ private final class KoraStreamDownload: NSObject, URLSessionDataDelegate, @unche
     }
 }
 
-private enum KoraLinkFile {
+enum KoraLinkFile {
     static func parse(_ text: String) -> URL? {
         var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
         for mark in ["\u{200B}", "\u{FEFF}", "\u{2060}"] { s = s.replacingOccurrences(of: mark, with: "") }
@@ -1000,6 +1078,9 @@ struct KoraLinkSheet: View {
     @State private var connected = false
     @State private var since = Date()
     @State private var stalled = false
+    @State private var paused = false
+    @State private var pauseTime: Date?
+    @State private var stream: KoraStreamDownload?
 
     init(folder: URL, autoImport: Bool, onSaved: @escaping (URL, Bool) -> Void) {
         self.folder = folder
@@ -1018,6 +1099,7 @@ struct KoraLinkSheet: View {
                         Spacer()
                         Button("Xóa") { input = "" }.buttonStyle(.borderless).disabled(input.isEmpty)
                     }
+                    KoraLinkTools(text: $input)
                     Toggle("Tự nhập IPA sau khi tải", isOn: $importing)
                 } footer: { Text("Lưu tại \(folder.lastPathComponent) · Tải qua HTTPS") }
                 .disabled(active != nil)
@@ -1038,11 +1120,17 @@ struct KoraLinkSheet: View {
                         }
                         if received > 0 {
                             TimelineView(.periodic(from: since, by: 1)) { tick in
-                                let rate = Double(received) / max(1, tick.date.timeIntervalSince(since))
+                                let rate = Double(received) / max(1, (pauseTime ?? tick.date).timeIntervalSince(since))
                                 Text("Tốc độ trung bình · " + ByteCountFormatter.string(fromByteCount: Int64(rate), countStyle: .file) + "/giây")
                                     .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                             }
                         }
+                        Button(paused ? "Tiếp tục" : "Tạm dừng") {
+                            if let pauseTime { since = since.addingTimeInterval(Date().timeIntervalSince(pauseTime)) }
+                            paused.toggle()
+                            pauseTime = paused ? Date() : nil
+                            stream?.setPaused(paused)
+                        }.disabled(stream == nil)
                         Button("Hủy tải", role: .cancel) { active?.cancel() }
                     }
                 } else {
@@ -1085,12 +1173,13 @@ struct KoraLinkSheet: View {
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
                     guard token == id else { return }
+                    if paused { ticks = 0; continue }
                     if received > previous { previous = received; ticks = 0 }
                     else { ticks += 1 }
                     if ticks >= (received > 0 ? 95 : 35) { stalled = true; active?.cancel(); return }
                 }
             }
-            defer { watchdog.cancel(); active = nil; token = UUID() }
+            defer { watchdog.cancel(); active = nil; token = UUID(); paused = false; pauseTime = nil; stream = nil }
             let observer = KoraStreamDownload { bytes, total in
                 Task { @MainActor in
                     guard token == id else { return }
@@ -1098,6 +1187,7 @@ struct KoraLinkSheet: View {
                 }
             }
             do {
+                stream = observer
                 let (temp, http) = try await observer.fetch(source)
                 defer { try? FileManager.default.removeItem(at: temp) }
                 try Task.checkCancellation()

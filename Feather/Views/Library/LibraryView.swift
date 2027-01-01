@@ -28,6 +28,7 @@ struct LibraryView: View {
 	@State private var _selectedAppUUIDs: Set<String> = []
 	@State private var _editMode: EditMode = .inactive
 	@State private var _confirmBulkDelete = false
+    @State private var batch = false
 	
 	@State private var _searchText = ""
 	var projects = false
@@ -202,6 +203,12 @@ struct LibraryView: View {
 				}
 				
 				if _editMode.isEditing {
+                    if projects {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { batch = true } label: { Label("Ký nhiều dự án", systemImage: "signature") }
+                                .disabled(_selectedAppUUIDs.isEmpty)
+                        }
+                    }
 					NBToolbarButton(
 						.localized("Delete"),
 						systemImage: "trash",
@@ -251,6 +258,10 @@ struct LibraryView: View {
 			.fullScreenCover(item: $_selectedSigningAppPresenting) { app in
 				SigningView(app: app.base)
 			}
+            .sheet(isPresented: $batch) {
+                KoraBatchView(projects: _filteredImportedApps.filter { _selectedAppUUIDs.contains($0.uuid ?? "") })
+                    .environment(\.editMode, .constant(.inactive))
+            }
             .sheet(isPresented: $_isDownloadingPresenting) {
                 KoraLinkSheet(folder: URL.documentsDirectory.appendingPathComponent("KORA Files", isDirectory: true), autoImport: true) { saved, auto in
                     if auto {

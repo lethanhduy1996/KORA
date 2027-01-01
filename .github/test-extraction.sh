@@ -15,6 +15,7 @@ let package = Package(name: "Check", platforms: [.macOS(.v13)],
     targets: [.executableTarget(name: "Check", dependencies: [.product(name: "ZIPFoundation", package: "ZIPFoundation")])])
 SWIFT
 sed '/^struct KoraInspectionView:/,$d' Feather/Views/TabView/KoraInspectionView.swift > "$temp/Sources/Check/main.swift"
+cp Feather/Backend/Kora/KoraFileRules.swift Feather/Backend/Kora/KoraPack.swift "$temp/Sources/Check/"
 cat >> "$temp/Sources/Check/main.swift" <<'SWIFT'
 func exercise(_ url: URL) throws {
     let report = try KoraReport.inspect(url)
@@ -22,6 +23,16 @@ func exercise(_ url: URL) throws {
     print("EXTRACT", url.lastPathComponent, report.count, report.expanded, folder.path)
     guard FileManager.default.fileExists(atPath: folder.path) else { fatalError("Missing folder") }
 }
+let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+let sample = base.appendingPathComponent("Bộ mẫu", isDirectory: true)
+try FileManager.default.createDirectory(at: sample, withIntermediateDirectories: false)
+let note = sample.appendingPathComponent("Ghi chú.txt")
+try Data("Chào KORA".utf8).write(to: note)
+try KoraPack.create([sample], target: base.appendingPathComponent("Tệp.zip"), root: base, compress: true)
+try exercise(base.appendingPathComponent("Tệp.zip"))
+let roundTrip = try Data(contentsOf: base.appendingPathComponent("Giải nén Tệp/Bộ mẫu/Ghi chú.txt"))
+precondition(roundTrip == Data("Chào KORA".utf8))
+print("KORA ZIP creation and extraction passed")
 for arg in CommandLine.arguments.dropFirst() {
     do { try exercise(URL(fileURLWithPath: arg)) }
     catch { print(error.localizedDescription); exit(1) }

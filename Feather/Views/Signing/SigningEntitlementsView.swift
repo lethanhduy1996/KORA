@@ -40,7 +40,7 @@ struct SigningEntitlementsView: View {
 						Label("Đổi file", systemImage: "arrow.triangle.2.circlepath")
 					}
 				} footer: {
-					Text("Quyền trong file này được gộp THÊM vào quyền của hồ sơ (hồ sơ vẫn là luật).")
+					Text("KORA chỉ sử dụng giá trị được hồ sơ cho phép.")
 				}
 				
 				Section {
@@ -56,7 +56,7 @@ struct SigningEntitlementsView: View {
 						_isAddingPresenting = true
 					}
 				} footer: {
-					Text("Không bắt buộc: bỏ trống thì app vẫn nhận đủ quyền mà chứng chỉ/hồ sơ cấp, cộng quyền nhúng trong binary.")
+					Text("Có thể để trống. KORA đối chiếu quyền của ứng dụng với hồ sơ trước khi ký.")
 				}
 			}
 		}
@@ -162,7 +162,8 @@ private enum KoraPlistCopy {
             ])
         }
         let fm = FileManager.default
-        let folder = fm.temporaryDirectory.appendingPathComponent(
+        let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let folder = base.appendingPathComponent(
             "FeatherEntitlement_" + UUID().uuidString, isDirectory: true
         )
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)

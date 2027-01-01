@@ -144,7 +144,7 @@ struct SigningView: View {
     ) private var certificates: FetchedResults<CertificatePair>
 
     private func _selectedCert() -> CertificatePair? {
-        guard certificates.indices.contains(_temporaryCertificate) else { return nil }
+        guard certificates.indices.contains(_temporaryCertificate) else { return certificates.count == 1 ? certificates.first : nil }
         return certificates[_temporaryCertificate]
     }
 
@@ -493,6 +493,13 @@ extension SigningView {
                 subtitle: .localized("Options for advanced users."),
                 symbol: "slider.horizontal.3"
             )
+
+            NavigationLink {
+                KoraReviewView(app: app, certificate: _selectedCert(), options: _temporaryOptions)
+            } label: {
+                KoraRowLabel(title: "Kiểm tra trước khi ký", symbol: "checklist", tint: .teal)
+            }.buttonStyle(.plain)
+            KoraSeparator()
 
             NavigationLink {
                 Form {

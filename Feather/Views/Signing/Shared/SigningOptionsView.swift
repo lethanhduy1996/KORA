@@ -129,9 +129,9 @@ struct SigningOptionsView: View {
 				systemImage: "doc.badge.gearshape",
 				isOn: $options.removeProvisioning,
 				temporaryValue: temporaryOptions?.removeProvisioning
-			)
+			).disabled(options.signingOption == .default)
 		} footer: {
-			Text(.localized("Removing the provisioning file will exclude the mobileprovision file from being embedded inside of the application when signing, to help prevent any detection."))
+			Text("Khi ký bằng chứng chỉ, KORA luôn giữ mobileprovision của chứng chỉ đã chọn.")
 		}
 		
 		Section {
@@ -170,7 +170,7 @@ struct SigningOptionsView: View {
 				temporaryValue: temporaryOptions?.mergeEntitlements
 			).disabled(true)
 		} footer: {
-			Text("Luôn bật: khi ký, app nhận đầy đủ quyền mà chứng chỉ/hồ sơ cấp (keychain, iCloud, push, associated-domains…), gộp thêm quyền nhúng trong binary gốc và file entitlements tự chọn nếu có.")
+			Text("KORA đối chiếu từng quyền được yêu cầu với hồ sơ và chỉ giữ những giá trị được cấp.")
 		}
 
 		

@@ -81,7 +81,8 @@ final class ArchiveHandler: NSObject {
 		let name = (_app.name ?? "KORA").replacingOccurrences(of: "/", with: "-")
         let version = (_app.version ?? "1").replacingOccurrences(of: "/", with: "-")
         try _fileManager.createDirectoryIfNeeded(at: _fileManager.archives)
-        let fileName = "\(name)_\(version)_\(Int(Date().timeIntervalSince1970)).ipa"
+        let fileName = KoraFileRules.exportName(UserDefaults.standard.string(forKey: "Kora.export.pattern") ?? "",
+            name: name, version: version, bundle: _app.identifier ?? "KORA", stamp: Int(Date().timeIntervalSince1970))
         let target = _fileManager.archives.appendingPathComponent(fileName)
         let dest = _fileManager.fileExists(atPath: target.path) ? _fileManager.archives.appendingPathComponent("\(_uuid)_\(fileName)") : target
         try _fileManager.moveItem(at: package, to: dest)

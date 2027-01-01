@@ -63,7 +63,7 @@ final class ZsignHandler {
 			throw KoraProfileCheck.Problem.unreadable
 		}
 		guard let identity = Storage.shared.getFile(.certificate, from: cert) else {
-			throw SigningFileHandlerError.missingCertifcate
+			throw KoraToolError("Không tìm được tệp P12 của chứng chỉ đang chọn.")
 		}
 		// Zsign can return early without running its completion handler.
 		let signed = Zsign.sign(
@@ -72,13 +72,14 @@ final class ZsignHandler {
 			p12Path: identity.path,
 			p12Password: cert.password ?? "",
 			entitlementsPath: entitlementsPath,
-			removeProvision: _options.removeProvisioning,
+			removeProvision: false,
 			completion: { success in
 				if !success { self.hadError = SigningFileHandlerError.signFailed }
 			}
 		)
-		guard signed, hadError == nil else { throw SigningFileHandlerError.signFailed }
-		try KoraProfileCheck.verify(app: _appUrl, original: original, remove: _options.removeProvisioning)
+		if hadError != nil { throw KoraToolError("Không ký được gói ứng dụng. Hãy kiểm tra Info.plist, tệp thực thi và các thành phần bên trong.") }
+        guard signed else { throw KoraToolError("Không khởi tạo được bộ ký. Hãy kiểm tra P12, mật khẩu, hồ sơ và đường dẫn ứng dụng.") }
+		try KoraProfileCheck.verify(app: _appUrl, original: original, remove: false)
 	}
 	
 	func adhocSign() async throws {

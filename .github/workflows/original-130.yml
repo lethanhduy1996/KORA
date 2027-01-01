@@ -1,15 +1,15 @@
-name: KORA 1.5 - file picker and provisioning
+name: KORA 1.6 - signing checks and tools
 
 on:
   workflow_dispatch:
   push:
-    branches: [build/kora-15-picker-profile-0101]
+    branches: [build/kora-16-tools-0101]
 
 permissions:
   contents: read
 
 concurrency:
-  group: vietsign-ipa-5bd1e3226e3a044f4b9db476d0464021aeeece0f
+  group: kora-16-tools-0101
   cancel-in-progress: true
 
 jobs:
@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == 'e662e65fcaeddab484e698189f8ea9401901eef630c513e1aeeea1cffbb71e30', 'Unexpected changes in project files'
+          assert actual == 'd92da47ab8c567b5048e7d62a7ecb87011b4cde5e8bf49bc00976c40af5095dd', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |
@@ -79,6 +79,8 @@ jobs:
           assert not missing, missing
           print(f'Vietnamese localization: {len(catalog["strings"])} keys')
           PY
+      - name: Test profile and file tools
+        run: bash .github/check-kora-tools.sh
       - name: Check picker and embedded profile
         run: |
           python3 scripts/prepare_zsign.py
@@ -108,7 +110,7 @@ jobs:
               info = plistlib.loads(z.read(infos[0]))
               assert info["CFBundleIdentifier"] == "com.duyle.vietsign", info
               assert info["CFBundleDisplayName"] == "KORA", info
-              assert info["CFBundleShortVersionString"] == "1.2.0", info
+              assert info["CFBundleShortVersionString"] == "1.6.0", info
               assert any("/vi.lproj/" in n for n in names), "Missing vi.lproj"
               assert not any(n.endswith(".p12") for n in names), "Unexpected bundled P12"
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)

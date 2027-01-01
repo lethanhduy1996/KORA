@@ -85,7 +85,14 @@ extension Storage {
 			return nil
 		}
 		
-		return FileManager.default.getPath(in: url, for: type.rawValue)
+		let suffixes = type == .certificate ? ["p12", "pfx"] : ["mobileprovision"]
+        guard let items = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: .skipsHiddenFiles) else { return nil }
+        let matches = items.filter { item in
+            guard suffixes.contains(item.pathExtension.lowercased()),
+                  let flags = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+            return flags.isRegularFile == true && flags.isSymbolicLink != true
+        }
+        return matches.count == 1 ? matches.first : nil
 	}
 	
 	func getProvisionFileDecoded(for cert: CertificatePair) -> Certificate? {

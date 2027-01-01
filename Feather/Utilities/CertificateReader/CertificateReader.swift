@@ -24,13 +24,10 @@ class CertificateReader: NSObject {
 		do {
 			let fileData = try Data(contentsOf: file)
 			
-			guard let xmlRange = fileData.range(of: Data("<?xml".utf8)) else {
-				Logger.misc.error("XML start not found")
-				return nil
-			}
-			
-			let xmlData = fileData.subdata(in: xmlRange.lowerBound..<fileData.endIndex)
-			
+            guard let xmlData = KoraProfileBytes.xml(fileData) else {
+                Logger.misc.error("Không tìm thấy plist của hồ sơ cấp phép.")
+                return nil
+            }
 			let decoder = PropertyListDecoder()
 			let data = try decoder.decode(Certificate.self, from: xmlData)
 			return data
@@ -40,3 +37,14 @@ class CertificateReader: NSObject {
 		}
 	}
 }
+
+// BEGIN KORA PROFILE BYTES
+enum KoraProfileBytes {
+    static func xml(_ bytes: Data) -> Data? {
+        guard let start = bytes.range(of: Data("<plist".utf8)),
+              let end = bytes.range(of: Data("</plist>".utf8), in: start.upperBound..<bytes.endIndex)
+        else { return nil }
+        return bytes.subdata(in: start.lowerBound..<end.upperBound)
+    }
+}
+// END KORA PROFILE BYTES

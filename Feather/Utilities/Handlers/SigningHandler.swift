@@ -458,6 +458,10 @@ extension SigningHandler {
 		}
 		
 		let profile = CertificateReader(Storage.shared.getFile(.provision, from: cert)).decoded
+		if profile == nil {
+			Logger.signing.error("[\(self._uuid)] Không đọc được hồ sơ (mobileprovision) — chỉ dùng quyền nhúng trong binary")
+		}
+		let profileName = profile?.Name ?? "không đọc được hồ sơ"
 		let profileEntitlements = profile?.Entitlements ?? [:]
 		var teamIdentifier = profile?.TeamIdentifier.first ?? ""
 		if teamIdentifier.isEmpty {
@@ -631,7 +635,7 @@ extension SigningHandler {
 		
 		let keyList = merged.keys.sorted().joined(separator: ", ")
 		Logger.signing.info(
-			"[\(self._uuid)] Entitlements: \(merged.count) quyền · team \(teamIdentifier) · \(bundleIdentifier) · profile=\(profile?.Name ?? "-") · custom=\(previousCustomFile?.lastPathComponent ?? "không")"
+			"[\(self._uuid)] Entitlements: \(merged.count) quyền · team \(teamIdentifier) · \(bundleIdentifier) · profile=\(profileName) · custom=\(previousCustomFile?.lastPathComponent ?? "không")"
 		)
 		Logger.signing.debug("[\(self._uuid)] Quyền đã gộp: \(keyList)")
 	}

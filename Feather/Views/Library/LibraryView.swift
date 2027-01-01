@@ -273,8 +273,8 @@ struct LibraryView: View {
                     }
                 }
             }
-			.onReceive(NotificationCenter.default.publisher(for: Notification.Name("Feather.installApp"))) { _ in
-				if projects, let latest = _signedApps.first {
+			.onReceive(NotificationCenter.default.publisher(for: Notification.Name("Feather.installApp"))) { notification in
+                if projects, let id = notification.object as? String, let latest = _signedApps.first(where: { $0.uuid == id }) {
 					_selectedInstallAppPresenting = AnyApp(base: latest)
 				}
 			}

@@ -22,6 +22,7 @@ class ServerInstaller: Identifiable, ObservableObject {
 	
 	var preferLoopback = false
     var packageUrl: URL?
+    var installInfo: KoraInstallMetadata?
 	var app: AppInfoPresentable
 	@ObservedObject var viewModel: InstallerStatusViewModel
 	private var _server: Application?

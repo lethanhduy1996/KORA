@@ -253,12 +253,15 @@ struct InstallPreviewView: View {
 				let handler = await ArchiveHandler(app: app, viewModel: viewModel)
 				try await handler.move()
 				
-				let packageUrl = try await handler.archive()
+				let installing = await !isSharing
+                let packageUrl = try await handler.archive(forInstall: installing)
+                let packaged = await handler.metadata
 				
 				if await !isSharing {
 					if await _installationMethod == 0 {
 						await MainActor.run {
 							guard visible else { return }
+                            installer.installInfo = packaged
                             installer.packageUrl = packageUrl
                             package = packageUrl
                             viewModel.status = .ready
@@ -290,7 +293,7 @@ struct InstallPreviewView: View {
 				await MainActor.run {
 					UIAlertController.showAlertWithOk(
 						title: .localized("Install"),
-						message: String(describing: error),
+						message: error.localizedDescription,
 						action: {
 							HeartbeatManager.shared.start(true)
 							dismiss()

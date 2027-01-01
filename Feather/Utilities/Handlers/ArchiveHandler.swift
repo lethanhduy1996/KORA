@@ -17,6 +17,8 @@ final class ArchiveHandler: NSObject {
 	private let _fileManager = FileManager.default
 	private let _uuid = UUID().uuidString
 	private var _payloadUrl: URL?
+    private var staged: URL?
+    private(set) var metadata: KoraInstallMetadata?
 	
 	private var _app: AppInfoPresentable
 	private let _uniqueWorkDir: URL
@@ -42,41 +44,34 @@ final class ArchiveHandler: NSObject {
 		
 		try _fileManager.copyItem(at: appUrl, to: movedAppURL)
 		_payloadUrl = payloadUrl
+        staged = movedAppURL
 	}
 	
-	func archive() async throws -> URL {
-		return try await Task.detached(priority: .userInitiated) { [self] in
-			guard let payloadUrl = await self._payloadUrl else {
-				throw SigningFileHandlerError.appNotFound
-			}
-			
-			let zipUrl = self._uniqueWorkDir.appendingPathComponent("Archive.zip")
-			let ipaUrl = self._uniqueWorkDir.appendingPathComponent("Archive.ipa")
-			
-			defer { try? FileManager.default.removeItem(at: payloadUrl) }
-            let level = ZipCompression(rawValue: ArchiveHandler.getCompressionLevel()) ?? .BestSpeed
-            var lastUpdate = -1.0
-            try await Zip.zipFiles(
-				paths: [payloadUrl],
-				zipFilePath: zipUrl,
-				password: nil,
-				compression: level,
-				progress: { progress in
-                    guard progress.isFinite else { return }
-                    let now = ProcessInfo.processInfo.systemUptime
-                    guard now - lastUpdate >= 0.15 else { return }
-                    lastUpdate = now
-					Task { @MainActor in
-						self.viewModel.packageProgress = progress
-					}
-				})
-			
-			try FileManager.default.moveItem(at: zipUrl, to: ipaUrl)
-            await MainActor.run { self.viewModel.packageProgress = 1 }
-			return ipaUrl
-		}.value
-	}
-	
+    func archive(forInstall: Bool) async throws -> URL {
+        guard let app = staged, let payload = _payloadUrl else { throw SigningFileHandlerError.appNotFound }
+        let output = _uniqueWorkDir.appendingPathComponent("Archive.ipa")
+        let level: Int32
+        switch ZipCompression(rawValue: Self.getCompressionLevel()) ?? .BestSpeed {
+        case .NoCompression: level = 0
+        case .BestSpeed: level = 1
+        case .DefaultCompression: level = -1
+        case .BestCompression: level = 9
+        @unknown default: level = 1
+        }
+        defer { try? _fileManager.removeItem(at: payload) }
+        metadata = try await Task.detached(priority: .userInitiated) { [self] in
+            if forInstall { try KoraSigningReview.checkInstall(app) }
+            var last = -1.0
+            return try KoraIPAWriter.write(app: app, to: output, level: level, install: forInstall) { fraction in
+                let now = ProcessInfo.processInfo.systemUptime
+                if fraction < 1 && now - last < 0.15 { return }
+                last = now
+                Task { @MainActor in self.viewModel.packageProgress = fraction }
+            }
+        }.value
+        return output
+    }
+
 	func moveToArchive(_ package: URL, shouldOpen: Bool = false) async throws -> URL? {
 		let name = (_app.name ?? "KORA").replacingOccurrences(of: "/", with: "-")
         let version = (_app.version ?? "1").replacingOccurrences(of: "/", with: "-")

@@ -53,13 +53,22 @@ struct FeatherApp: App {
 	var body: some Scene {
 		WindowGroup {
 			VStack {
-				DownloadHeaderView(downloadManager: downloadManager)
+                if let code = storage.openError {
+                    VStack(spacing: 12) {
+                        Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle)
+                        Text("Chưa mở được dữ liệu KORA").font(.headline)
+                        Text("KORA đã dừng mở thư viện để giữ dữ liệu. Hãy mở khóa máy, kiểm tra dung lượng và mở lại KORA. Không gỡ ứng dụng.").multilineTextAlignment(.center)
+                        Text("Mã lỗi \(code)").font(.caption).textSelection(.enabled)
+                    }.padding()
+                } else {
+                DownloadHeaderView(downloadManager: downloadManager)
 					.transition(.move(edge: .top).combined(with: .opacity))
 				VariedTabbarView()
 					.environment(\.managedObjectContext, storage.context)
 					.onOpenURL(perform: _handleURL)
 					.transition(.move(edge: .top).combined(with: .opacity))
 					.id(languageStore.language.rawValue)
+                }
 			}
 			.environment(\.locale, languageStore.language.locale)
 			.alert("Nhận chứng chỉ từ web", isPresented: $webClaimConfirm) {

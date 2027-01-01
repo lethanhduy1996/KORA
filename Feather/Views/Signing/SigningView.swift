@@ -15,6 +15,7 @@ import NimbleViews
 
 private struct KoraSignResult: Identifiable {
     let id = UUID()
+    let signedID: String
     let duration: TimeInterval
     let finishedAt: Date
     let certificate: String?
@@ -231,7 +232,7 @@ struct SigningView: View {
                         } else {
                             dismiss()
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                NotificationCenter.default.post(name: Notification.Name("Feather.installApp"), object: nil)
+                                NotificationCenter.default.post(name: Notification.Name("Feather.installApp"), object: result.signedID)
                             }
                         }
                     },
@@ -649,7 +650,7 @@ extension SigningView {
             using: _temporaryOptions,
             icon: appIcon,
             certificate: _selectedCert()
-        ) { error in
+        ) { signedID, error in
             if let error {
                 DispatchQueue.main.async {
                     _isSigning = false
@@ -670,6 +671,7 @@ extension SigningView {
                     _isSigning = false
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     signingResult = KoraSignResult(
+                        signedID: signedID ?? "",
                         duration: elapsed,
                         finishedAt: Date(),
                         certificate: certName

@@ -50,7 +50,7 @@ enum FR {
 		using options: Options,
 		icon: UIImage?,
 		certificate: CertificatePair?,
-		completion: @escaping (Error?) -> Void
+		completion: @escaping (String?, Error?) -> Void
 	) {
 		Task.detached(priority: .userInitiated) {
 			let handler = SigningHandler(app: app, options: options)
@@ -62,12 +62,12 @@ enum FR {
 				try await handler.modify()
 				try? await handler.clean()
 				await MainActor.run {
-					completion(nil)
+					completion(handler.signedID, nil)
 				}
 			} catch {
 				try? await handler.clean()
 				await MainActor.run {
-					completion(error)
+					completion(nil, error)
 				}
 			}
 		}

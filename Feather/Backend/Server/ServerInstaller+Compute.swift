@@ -59,9 +59,9 @@ extension ServerInstaller {
             c.path = "/v1/edge/manifest.plist"
         }
         c.queryItems = [
-            URLQueryItem(name: "bundleid", value: app.identifier ?? ""),
-            URLQueryItem(name: "name", value: app.name ?? ""),
-            URLQueryItem(name: "version", value: app.version ?? ""),
+            URLQueryItem(name: "bundleid", value: installInfo?.identifier ?? app.identifier ?? ""),
+            URLQueryItem(name: "name", value: installInfo?.title ?? app.name ?? "KORA"),
+            URLQueryItem(name: "version", value: installInfo?.build ?? app.version ?? ""),
             URLQueryItem(name: "fetchurl", value: payloadEndpoint.absoluteString)
         ]
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
@@ -140,10 +140,10 @@ extension ServerInstaller {
 				],
 			],
 			"metadata": [
-				"bundle-identifier": app.identifier,
-				"bundle-version": app.version,
+				"bundle-identifier": installInfo?.identifier ?? app.identifier ?? "",
+				"bundle-version": installInfo?.build ?? app.version ?? "",
 				"kind": "software",
-				"title": app.name,
+				"title": installInfo?.title ?? app.name ?? "KORA",
 			],
 		],],
 	]}

@@ -13,7 +13,8 @@ final class Storage: ObservableObject {
 	static let shared = Storage()
 	let container: NSPersistentContainer
 	
-	private let _name: String = "Feather"
+	private(set) var openError: Int?
+    private let _name: String = "Feather"
 
 	init(inMemory: Bool = false) {
 		container = NSPersistentContainer(name: _name)
@@ -26,7 +27,7 @@ final class Storage: ObservableObject {
 		container.persistentStoreDescriptions.first?.shouldMigrateStoreAutomatically = true
 		container.persistentStoreDescriptions.first?.shouldInferMappingModelAutomatically = true
 
-		_loadPersistentStoreAggressively()
+		_loadPersistentStore()
 		container.viewContext.automaticallyMergesChangesFromParent = true
 		container.viewContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
 	}
@@ -53,38 +54,12 @@ final class Storage: ObservableObject {
 		return "\((try? context.count(for: request)) ?? 0)"
 	}
 
-	private func _loadPersistentStoreAggressively() {
-		container.loadPersistentStores { description, error in
-			if error != nil {
-				self._destroyStore(at: description.url)
-				self.container.loadPersistentStores { _, error in
-					if let error {
-						fatalError("Core Data unrecoverable: \(error)")
-					}
-				}
-			}
-		}
-	}
-
-	private func _destroyStore(at url: URL?) {
-		guard let url else { return }
-
-		let base = url.deletingPathExtension()
-		let fm = FileManager.default
-
-		let files = [
-			base.appendingPathExtension("sqlite"),
-			base.appendingPathExtension("sqlite-wal"),
-			base.appendingPathExtension("sqlite-shm")
-		]
-
-		for file in files {
-			try? fm.removeItem(at: file)
-		}
-		
-		try? FileManager.default.removeFileIfNeeded(at: FileManager.default.signed)
-		try? FileManager.default.removeFileIfNeeded(at: FileManager.default.unsigned)
-		try? FileManager.default.removeFileIfNeeded(at: FileManager.default.certificates)
-		UserDefaults.standard.set(0, forKey: "feather.selectedCert")
-	}
+    private func _loadPersistentStore() {
+        // A locked iPhone or full volume can cause a transient open error.
+        // Preserve the database, signed apps, projects and certificate folders.
+        container.persistentStoreDescriptions.first?.shouldAddStoreAsynchronously = false
+        container.loadPersistentStores { [weak self] _, error in
+            if let error { self?.openError = (error as NSError).code }
+        }
+    }
 }

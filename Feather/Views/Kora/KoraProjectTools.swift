@@ -131,7 +131,7 @@ struct KoraBatchView: View {
             }
             let start = Date()
             let failure: Error? = await withCheckedContinuation { continuation in
-                FR.signPackageFile(project, using: .defaultOptions, icon: nil, certificate: cert) { error in
+                FR.signPackageFile(project, using: .defaultOptions, icon: nil, certificate: cert) { _, error in
                     continuation.resume(returning: error)
                 }
             }

@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: vietsign-ipa-${{ github.sha }}
-  cancel-in-progress: false
+  group: vietsign-ipa-5bd1e3226e3a044f4b9db476d0464021aeeece0f
+  cancel-in-progress: true
 
 jobs:
   build-ios:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - name: Checkout

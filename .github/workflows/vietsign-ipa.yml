@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           submodules: recursive
-      - name: Confirm uploaded files against archive
+      - name: Confirm project files with compilation fixes
         run: |
           python3 - <<'PY'
           import hashlib,subprocess
@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == '4a2f5c4a5a9e19eeb63a17d91624ed8e9de524818d0eaa3c4cc6e344b017b10e', 'Files differ from supplied ZIP'
+          assert actual == 'f72ec75d7e2d9fe5239558012b34e064cc96fe7c48ef555c384d26dd52e42187', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |

@@ -557,7 +557,7 @@ extension SigningHandler {
 		
 		// 4b) Chuẩn hoá các quyền iOS luôn cần có, theo đúng định dạng chứng chỉ cấp
 		//     (thiếu bộ này thì app cài được nhưng mở lên chết ngay hoặc không lấy được dữ liệu)
-		let appIDPrefix = profile.ApplicationIdentifierPrefix?.first ?? teamIdentifier
+		let appIDPrefix = profile?.ApplicationIdentifierPrefix?.first ?? teamIdentifier
 		if merged["com.apple.developer.team-identifier"] as? String == nil {
 			merged["com.apple.developer.team-identifier"] = teamIdentifier
 		}
@@ -631,7 +631,7 @@ extension SigningHandler {
 		
 		let keyList = merged.keys.sorted().joined(separator: ", ")
 		Logger.signing.info(
-			"[\(self._uuid)] Entitlements: \(merged.count) quyền · team \(teamIdentifier) · \(bundleIdentifier) · profile=\(profile.Name) · custom=\(previousCustomFile?.lastPathComponent ?? "không")"
+			"[\(self._uuid)] Entitlements: \(merged.count) quyền · team \(teamIdentifier) · \(bundleIdentifier) · profile=\(profile?.Name ?? "-") · custom=\(previousCustomFile?.lastPathComponent ?? "không")"
 		)
 		Logger.signing.debug("[\(self._uuid)] Quyền đã gộp: \(keyList)")
 	}

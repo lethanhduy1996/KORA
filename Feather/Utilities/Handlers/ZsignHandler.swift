@@ -8,6 +8,7 @@
 import Foundation
 import Zsign
 import UIKit
+import OSLog
 
 final class ZsignHandler {
 	var hadError: Error?

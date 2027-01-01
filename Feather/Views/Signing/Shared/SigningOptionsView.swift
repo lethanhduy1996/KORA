@@ -10,6 +10,8 @@ import NimbleViews
 
 // MARK: - View
 struct SigningOptionsView: View {
+	@State private var _isEntitlementsPickerPresented = false
+	@State private var _entitlementsError: String?
 	@Binding var options: Options
 	var temporaryOptions: Options?
 	
@@ -170,6 +172,76 @@ struct SigningOptionsView: View {
 			).disabled(true)
 		} footer: {
 			Text("Luôn bật: khi ký, app nhận đầy đủ quyền mà chứng chỉ/hồ sơ cấp (keychain, iCloud, push, associated-domains…), gộp thêm quyền nhúng trong binary gốc và file entitlements tự chọn nếu có.")
+		}
+
+		
+		Section {
+			if let ent = options.appEntitlementsFile {
+				HStack(spacing: 10) {
+					Image(systemName: "doc.plaintext")
+						.foregroundStyle(.orange)
+					Text(ent.lastPathComponent)
+						.lineLimit(1)
+						.truncationMode(.middle)
+					Spacer(minLength: 8)
+					Button(role: .destructive) {
+						FileManager.default.deleteStored(ent) { _ in
+							options.appEntitlementsFile = nil
+						}
+					} label: {
+						Image(systemName: "xmark.circle.fill")
+							.foregroundStyle(.secondary)
+					}
+					.buttonStyle(.plain)
+				}
+			}
+			
+			Button {
+				_isEntitlementsPickerPresented = true
+			} label: {
+				Label(
+					options.appEntitlementsFile == nil
+						? .localized("Select entitlements file")
+						: .localized("Add file"),
+					systemImage: "folder.badge.plus"
+				)
+			}
+		} header: {
+			Text(.localized("Entitlements"))
+		} footer: {
+			Text("File entitlements riêng (.plist / .entitlements hoặc file không có đuôi). Khi ký, KORA lấy hồ sơ chứng chỉ làm luật rồi gộp thêm quyền trong file này.")
+		}
+		.sheet(isPresented: $_isEntitlementsPickerPresented) {
+			FileImporterRepresentableView(
+				allowedContentTypes: [.xmlPropertyList, .plist, .entitlements, .data],
+				onDocumentsPicked: { urls in
+					guard let selectedFileURL = urls.first else { return }
+					
+					// Kiểm tra trước khi lưu: phải là plist dạng Dictionary (key → giá trị)
+					let data = try? Data(contentsOf: selectedFileURL)
+					let dict = (data.flatMap {
+						try? PropertyListSerialization.propertyList(from: $0, options: [], format: nil)
+					}) as? [String: Any]
+					
+					guard let dict, !dict.isEmpty else {
+						_entitlementsError = "File không dùng được: cần plist dạng Dictionary (key → giá trị). File hiện tại không đổi."
+						return
+					}
+					
+					FileManager.default.moveAndStore(selectedFileURL, with: "FeatherEntitlement") { url in
+						options.appEntitlementsFile = url
+					}
+				}
+			)
+			.ignoresSafeArea()
+		}
+		.alert("Entitlements", isPresented: Binding(
+			get: { _entitlementsError != nil },
+			set: { if !$0 { _entitlementsError = nil } }
+		)) {
+			Button("OK", role: .cancel) { _entitlementsError = nil }
+		} message: {
+			Text(_entitlementsError ?? "")
 		}
 		
 		NBSection(.localized("Experiments")) {			

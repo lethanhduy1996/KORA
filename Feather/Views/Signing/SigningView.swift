@@ -529,7 +529,12 @@ extension SigningView {
             NavigationLink {
                 SigningEntitlementsView(bindingValue: $_temporaryOptions.appEntitlementsFile)
             } label: {
-                KoraRowLabel(title: .localized("Entitlements"), symbol: "key.horizontal", tint: .orange)
+                KoraRowLabel(
+                    title: .localized("Entitlements"),
+                    value: _temporaryOptions.appEntitlementsFile?.lastPathComponent ?? "Chưa chọn",
+                    symbol: "key.horizontal",
+                    tint: .orange
+                )
             }
             .buttonStyle(.plain)
 

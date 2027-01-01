@@ -1,9 +1,9 @@
-name: KORA IPA compare 1.4
+name: KORA IPA 1.5
 
 on:
   workflow_dispatch:
   push:
-    branches: [build/kora-14-compare-0101]
+    branches: [build/kora-15-0101]
 
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == 'd1089d0d2c079a0c8bd7e85da85d464da6f9153a91a87268abaf4e7e7df5c63e', 'Unexpected changes in project files'
+          assert actual == 'e1cc0d80b50dd384fd98437f2ff1186b3c60a7632c520566b77c9db399f4c31c', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |

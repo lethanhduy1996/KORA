@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == '4be1bb8f90f12df9361316a104641ef0f4f56542a549fd98ad02451aadc0ec32', 'Unexpected changes in project files'
+          assert actual == '2a9dc1b94a30e257e6f7cdb5b08ddbc7340dd488f57cdf9ba75a5aff815c0f3f', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |

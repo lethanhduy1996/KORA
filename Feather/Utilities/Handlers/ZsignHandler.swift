@@ -40,6 +40,22 @@ final class ZsignHandler {
 		}
 	}
 	
+	/// Hồ sơ chứng chỉ (mobileprovision) của chứng chỉ đang dùng — phải tồn tại và không rỗng.
+	private func _provisionPath(for cert: CertificatePair) -> String {
+		guard
+			let url = Storage.shared.getFile(.provision, from: cert),
+			FileManager.default.fileExists(atPath: url.path),
+			let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber,
+			size.intValue > 0
+		else {
+			Logger.signing.error("Ký: thiếu hồ sơ chứng chỉ (mobileprovision) — app sẽ không nhận được quyền")
+			return ""
+		}
+		
+		Logger.signing.info("Ký: nhúng hồ sơ \(url.lastPathComponent) (\(size.intValue) byte)")
+		return url.path
+	}
+	
 	func sign() async throws {
 		guard let cert = _certificate else {
 			throw SigningFileHandlerError.missingCertifcate
@@ -57,13 +73,22 @@ final class ZsignHandler {
 			Logger.signing.info("Ký: dùng entitlements \(entitlementsPath)")
 		}
 		
+		let provisionPath = _provisionPath(for: cert)
+		
+		// Ký đầy đủ: LUÔN nhúng file mobileprovision (removeProvision = false).
+		// Bản cũ truyền !_options.removeProvisioning -> mặc định true -> zsign XOÁ
+		// embedded.mobileprovision ngay sau khi ký, app cài được nhưng mất hết quyền.
+		if _options.removeProvisioning {
+			Logger.signing.error("Ký: bỏ qua tuỳ chọn 'Remove Provisioning' — KORA bắt buộc nhúng hồ sơ")
+		}
+		
 		let _ = Zsign.sign(
 			appPath: _appUrl.relativePath,
-			provisionPath: Storage.shared.getFile(.provision, from: cert)?.path ?? "",
+			provisionPath: provisionPath,
 			p12Path: Storage.shared.getFile(.certificate, from: cert)?.path ?? "",
 			p12Password: cert.password ?? "",
 			entitlementsPath: entitlementsPath,
-			removeProvision: !_options.removeProvisioning,
+			removeProvision: false,
 			completion: { success in
 				if !success {
 					self.hadError = SigningFileHandlerError.signFailed
@@ -77,7 +102,7 @@ final class ZsignHandler {
 			appPath: _appUrl.relativePath,
 			entitlementsPath: _options.appEntitlementsFile?.path ?? "",
 			adhoc: true,
-			removeProvision: !_options.removeProvisioning,
+			removeProvision: false,
 			completion: { success in
 				if !success {
 					self.hadError = SigningFileHandlerError.signFailed

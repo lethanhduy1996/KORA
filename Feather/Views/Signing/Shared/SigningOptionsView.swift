@@ -12,6 +12,7 @@ import NimbleViews
 struct SigningOptionsView: View {
 	@State private var _isEntitlementsPickerPresented = false
 	@State private var _entitlementsError: String?
+	@State private var _isEntitlementsPreviewPresented = false
 	@Binding var options: Options
 	var temporaryOptions: Options?
 	
@@ -131,8 +132,13 @@ struct SigningOptionsView: View {
 				isOn: $options.removeProvisioning,
 				temporaryValue: temporaryOptions?.removeProvisioning
 			)
+			.disabled(true)
+			.opacity(0.5)
 		} footer: {
-			Text(.localized("Removing the provisioning file will exclude the mobileprovision file from being embedded inside of the application when signing, to help prevent any detection."))
+			Text("KORA luôn nhúng đầy đủ file mobileprovision khi ký (khoá cứng). Bỏ hồ sơ là app mất quyền chứng chỉ: Keychain, iCloud, Push, Associated Domains… Không thể tắt.")
+		}
+		.onAppear {
+			if options.removeProvisioning { options.removeProvisioning = false }
 		}
 		
 		Section {
@@ -178,12 +184,31 @@ struct SigningOptionsView: View {
 		Section {
 			if let ent = options.appEntitlementsFile {
 				HStack(spacing: 10) {
-					Image(systemName: "doc.plaintext")
-						.foregroundStyle(.orange)
-					Text(ent.lastPathComponent)
-						.lineLimit(1)
-						.truncationMode(.middle)
-					Spacer(minLength: 8)
+					Button {
+						_isEntitlementsPreviewPresented = true
+					} label: {
+						HStack(spacing: 10) {
+							Image(systemName: "doc.plaintext")
+								.foregroundStyle(.orange)
+							Text(ent.lastPathComponent)
+								.lineLimit(1)
+								.truncationMode(.middle)
+							Spacer(minLength: 8)
+							Image(systemName: "chevron.right")
+								.font(.footnote.weight(.semibold))
+								.foregroundStyle(.tertiary)
+						}
+						.contentShape(Rectangle())
+					}
+					.buttonStyle(.plain)
+					.sheet(isPresented: $_isEntitlementsPreviewPresented) {
+						NavigationStack {
+							if let url = options.appEntitlementsFile {
+								SigningEntitlementsDetailView(url: url, showsDoneButton: true)
+							}
+						}
+					}
+					
 					Button(role: .destructive) {
 						FileManager.default.deleteStored(ent) { _ in
 							options.appEntitlementsFile = nil
@@ -201,15 +226,15 @@ struct SigningOptionsView: View {
 			} label: {
 				Label(
 					options.appEntitlementsFile == nil
-						? .localized("Select entitlements file")
-						: .localized("Add file"),
+						? "Chọn file entitlements"
+						: "Đổi file",
 					systemImage: "folder.badge.plus"
 				)
 			}
 		} header: {
 			Text(.localized("Entitlements"))
 		} footer: {
-			Text("File entitlements riêng (.plist / .entitlements hoặc file không có đuôi). Khi ký, KORA lấy hồ sơ chứng chỉ làm luật rồi gộp thêm quyền trong file này.")
+			Text("File entitlements riêng (.plist / .entitlements hoặc file không có đuôi). Bấm vào TÊN FILE để xem lại toàn bộ quyền bên trong. Khi ký, KORA lấy hồ sơ chứng chỉ làm luật rồi gộp thêm quyền trong file này.")
 		}
 		.sheet(isPresented: $_isEntitlementsPickerPresented) {
 			FileImporterRepresentableView(

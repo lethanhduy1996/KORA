@@ -25,6 +25,7 @@ deps:
 
 
 $(PLATFORMS): deps
+	python3 scripts/prepare_zsign.py
 	python3 scripts/generate_kora_icons.py
 	rm -rf _build
 

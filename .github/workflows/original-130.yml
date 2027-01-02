@@ -1,9 +1,9 @@
-name: KORA IPA 1.5
+name: KORA IPA 1.7
 
 on:
   workflow_dispatch:
   push:
-    branches: [build/kora-15-0101]
+    branches: [build/kora-17-0102]
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           submodules: recursive
-      - name: Verify original ZIP contents
+      - name: Verify KORA source and build helpers
         run: |
           python3 - <<'PY'
           import hashlib,subprocess
@@ -34,7 +34,7 @@ jobs:
           data = '\n'.join(files[p]+' '+p for p in sorted(files))
           actual = hashlib.sha256(data.encode()).hexdigest()
           print(len(files),actual)
-          assert actual == 'e1cc0d80b50dd384fd98437f2ff1186b3c60a7632c520566b77c9db399f4c31c', 'Unexpected changes in project files'
+          assert actual == '4be1bb8f90f12df9361316a104641ef0f4f56542a549fd98ad02451aadc0ec32', 'Unexpected changes in project files'
           PY
       - name: Select Xcode
         run: |
@@ -81,7 +81,13 @@ jobs:
           PY
       - name: Build iPhone IPA
         run: |
-          make iphoneos
+          set -euo pipefail
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=HTTP/1.1
+          for attempt in 1 2 3; do
+            if make iphoneos 2>&1 | tee "$RUNNER_TEMP/kora-build.log"; then break; fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eiq 'could not resolve package dependencies|failed to clone|timed out|connection reset by peer|curl: .[0-9]+.' "$RUNNER_TEMP/kora-build.log"; then exit 1; fi
+            sleep 5
+          done
           test -s packages/Feather.ipa
           mv packages/Feather.ipa packages/KORA.ipa
       - name: Verify IPA
@@ -104,8 +110,6 @@ jobs:
               print("IPA:", info["CFBundleIdentifier"], info["CFBundleShortVersionString"], p.stat().st_size)
           PY
           shasum -a 256 packages/KORA.ipa > packages/KORA.ipa.sha256
-      - name: Test KORA extraction on ZIP and built IPA
-        run: bash .github/test-extraction.sh
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
@@ -115,3 +119,5 @@ jobs:
             packages/KORA.ipa.sha256
           if-no-files-found: error
           retention-days: 30
+      - name: Test KORA extraction on ZIP and built IPA
+        run: bash .github/test-extraction.sh
